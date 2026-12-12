@@ -88,15 +88,24 @@
   }
 
   function speakerOf(source) {
+    if (source === 'claude') return '클로드';
     return source === 'pickle' ? '피클AI' : '메타 뮤즈';
   }
 
   function speakerClass(source) {
+    if (source === 'claude') return 'claude';
     return source === 'pickle' ? 'pickle' : 'muse';
   }
 
   function speakerInitial(source) {
+    if (source === 'claude') return '클';
     return source === 'pickle' ? '피' : '뮤';
+  }
+
+  // '회의 3/10'. 서버가 요약 턴(kind=summary)으로 표시한 항목에는 '· 요약'을 덧붙입니다.
+  function turnLabel(item) {
+    var label = '회의 ' + Number(item.turn_index || 1) + '/' + Number(item.max_turns || 1);
+    return item.kind === 'summary' ? label + ' · 요약' : label;
   }
 
   function targetName(target) {
@@ -525,7 +534,7 @@
         '<div class="msg me">' +
           '<div class="bubble-wrap">' +
             '<span class="speaker">나</span>' +
-            (isMeeting ? '<span class="turn-badge">회의 ' + turn + '/' + esc(item.max_turns) + '</span>' : '') +
+            (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
             '<div class="bubble me">' + esc(topicOf(item)) + '</div>' +
           '</div>' +
           '<div class="avatar me" aria-hidden="true">나</div>' +
@@ -541,7 +550,7 @@
           '<div class="avatar ' + cls + '" aria-hidden="true">' + speakerInitial(item.source) + '</div>' +
           '<div class="bubble-wrap">' +
             '<span class="speaker">' + esc(who) + '</span>' +
-            (isMeeting ? '<span class="turn-badge">회의 ' + turn + '/' + esc(item.max_turns) + '</span>' : '') +
+            (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
             '<div class="bubble ' + cls + '">' + esc(item.reply) + '</div>' +
           '</div>' +
         '</div>'
@@ -552,7 +561,7 @@
           '<div class="avatar ' + cls + '" aria-hidden="true">' + speakerInitial(item.source) + '</div>' +
           '<div class="bubble-wrap">' +
             '<span class="speaker">' + esc(who) + '</span>' +
-            (isMeeting ? '<span class="turn-badge">회의 ' + turn + '/' + esc(item.max_turns) + '</span>' : '') +
+            (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
             '<div class="bubble ' + cls + ' wait">답변을 기다리는 중…</div>' +
           '</div>' +
         '</div>'
