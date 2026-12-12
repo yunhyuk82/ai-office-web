@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#111111" />
+  <title>AI 비서실 · 피클 + 메타 뮤즈</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-name">AI 비서실</span>
+        <span class="brand-tag">피클 + 메타 뮤즈</span>
+      </div>
+      <div class="topbar-right" id="topbarRight" hidden>
+        <span class="user-email" id="userEmail"></span>
+        <button type="button" class="ghost-btn" id="signOutBtn">로그아웃</button>
+      </div>
+    </header>
+
+    <div class="demo-banner" id="demoBanner" hidden>
+      미리보기 모드 · 실제 로그인/전송 없이 화면만 확인합니다 (<code>?demo=1</code>)
+    </div>
+
+    <!-- 로그인 게이트 -->
+    <main class="gate" id="gateScreen">
+      <div class="gate-card">
+        <h1 class="gate-title">비서실 열기</h1>
+        <p class="gate-desc">
+          허용된 Google 계정으로 로그인하면 24시간 동안 비서실을 쓸 수 있어요.
+          로그인 정보는 이 탭을 닫으면 사라집니다.
+        </p>
+        <div class="gate-button" id="gsiButton"></div>
+        <button type="button" class="primary-btn gate-demo-btn" id="demoEnterBtn" hidden>
+          화면만 미리 보기
+        </button>
+        <p class="gate-error" id="gateError" role="alert" hidden></p>
+        <p class="gate-note" id="gateNote" hidden></p>
+      </div>
+    </main>
+
+    <!-- 앱 -->
+    <main class="app" id="appScreen" hidden>
+      <nav class="tabs" role="tablist" aria-label="비서실 화면">
+        <button type="button" class="tab is-active" id="tabOrder" role="tab"
+                aria-selected="true" aria-controls="panelOrder" data-tab="order">
+          비서실 지시
+        </button>
+        <button type="button" class="tab" id="tabRoom" role="tab"
+                aria-selected="false" aria-controls="panelRoom" data-tab="room">
+          에이전트 채팅방
+        </button>
+      </nav>
+
+      <!-- 탭 1: 비서실 지시 -->
+      <section class="panel" id="panelOrder" role="tabpanel" aria-labelledby="tabOrder">
+        <div class="field">
+          <span class="field-label">대상</span>
+          <div class="chips" id="targetChips" role="radiogroup" aria-label="답할 대상">
+            <button type="button" class="chip is-active" data-target="muse" role="radio" aria-checked="true">메타 뮤즈</button>
+            <button type="button" class="chip" data-target="pickle" role="radio" aria-checked="false">피클AI</button>
+          </div>
+          <p class="hint" id="targetHint">한 번 묻고 한 번 답해요. 메타 뮤즈가 답합니다.</p>
+        </div>
+
+        <label class="field" for="orderInput">
+          <span class="field-label">지시</span>
+          <textarea id="orderInput" class="input" rows="3"
+                    placeholder="메타 뮤즈에게 물어볼 내용을 적어 주세요"></textarea>
+        </label>
+
+        <div class="send-row">
+          <span class="status" id="orderStatus" aria-live="polite">대기 중</span>
+          <button type="button" class="primary-btn" id="orderSend">보내기</button>
+        </div>
+
+        <div class="thread" id="orderThread" aria-live="polite">
+          <p class="empty">아직 보낸 지시가 없어요. 한 줄 적어 보내면 여기에 답이 쌓입니다.</p>
+        </div>
+      </section>
+
+      <!-- 탭 2: 에이전트 채팅방 -->
+      <section class="panel panel-room" id="panelRoom" role="tabpanel" aria-labelledby="tabRoom" hidden>
+        <div class="room-scroll" id="roomScroll">
+          <div class="feed" id="roomFeed" aria-live="polite">
+            <p class="empty">아직 대화가 없어요. 아래에서 한 번 질문하거나 자동 회의를 시작해 보세요.</p>
+          </div>
+        </div>
+
+        <div class="composer">
+          <div class="mode-row" role="radiogroup" aria-label="보내기 방식">
+            <button type="button" class="mode is-active" id="modeSingle" data-mode="single" role="radio" aria-checked="false">💬 1회 질문</button>
+            <button type="button" class="mode" id="modeMeeting" data-mode="meeting" role="radio" aria-checked="true">🤝 자동 회의</button>
+          </div>
+          <div class="turn-row" id="turnRow">
+            <span class="turn-label">턴 수</span>
+            <div class="pills" id="turnPills">
+              <button type="button" class="pill is-active" data-turns="4">4턴</button>
+              <button type="button" class="pill" data-turns="6">6턴</button>
+              <button type="button" class="pill" data-turns="8">8턴</button>
+            </div>
+          </div>
+          <p class="hint" id="modeHint"></p>
+
+          <div class="composer-input">
+            <textarea id="roomInput" class="input" rows="2" placeholder="회의로 이어갈 주제를 적어 주세요"></textarea>
+            <button type="button" class="primary-btn send-btn" id="roomSend" aria-label="보내기">보내기</button>
+          </div>
+          <div class="status-row">
+            <span class="status" id="roomStatus" aria-live="polite">불러오는 중…</span>
+            <div class="arrange">
+              <button type="button" class="ghost-btn" id="arrangeBtn">정리</button>
+              <button type="button" class="ghost-btn" id="restoreBtn" hidden>되돌리기</button>
+            </div>
+          </div>
+          <p class="hint tiny">정리·되돌리기는 이 화면에서만 동작해요. 서버 기록은 지우지 않습니다.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

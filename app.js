@@ -1,0 +1,867 @@
+/* AI 비서실 프론트엔드
+ * - Google Sign-In(ID 토큰) → /api/auth/google → 24시간 세션 토큰(sessionStorage에만 저장)
+ * - 401이면 즉시 세션을 비우고 로그인 화면으로 돌아갑니다.
+ * - 탭1 비서실 지시: 1회 질문 · 25초 폴링 · 답을 띄우면 즉시 /ack
+ * - 탭2 에이전트 채팅방: 28초 피드 동기화 · 말풍선 대화 · 정리는 화면에서만
+ */
+(function () {
+  'use strict';
+
+  var cfg = window.AI_OFFICE_CONFIG || {};
+  var CONFIG_READY =
+    Boolean(cfg.GOOGLE_CLIENT_ID && cfg.RELAY_BASE_URL) &&
+    cfg.GOOGLE_CLIENT_ID.indexOf('YOUR_') !== 0 &&
+    cfg.RELAY_BASE_URL.indexOf('YOUR-SERVICE') === -1;
+  var DEMO_PARAM = new URLSearchParams(location.search).get('demo') === '1';
+
+  var K = {
+    session: 'aiOffice.session',
+    email: 'aiOffice.email',
+    mode: 'aiOffice.mode',
+    turns: 'aiOffice.turns',
+    tab: 'aiOffice.tab',
+  };
+
+  var POLL_ORDER_MS = 25000;   // 탭1: 25초
+  var POLL_ROOM_MS = 28000;    // 탭2: 28초
+  var QUICK_FOLLOWUP_MS = 9000;
+  var ARRANGE_KEEP = 4;        // '정리'는 화면에서 마지막 4개만 남깁니다
+
+  var state = {
+    demo: DEMO_PARAM,
+    session: null,
+    email: '',
+    tab: 'order',
+    target: 'muse',
+    mode: 'meeting',
+    turns: 4,
+    order: new Map(),
+    feed: new Map(),
+    acked: new Set(),
+    arranged: false,
+    sending: false,
+    orderTimer: null,
+    roomTimer: null,
+    quickTimer: null,
+    lastSyncAt: 0,
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function baseUrl() {
+    return String(cfg.RELAY_BASE_URL || '').replace(/\/+$/, '');
+  }
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  var toastTimer = null;
+  function toast(message) {
+    var node = document.querySelector('.toast');
+    if (!node) {
+      node = document.createElement('div');
+      node.className = 'toast';
+      node.setAttribute('role', 'status');
+      document.body.appendChild(node);
+    }
+    node.textContent = message;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      if (node && node.parentNode) node.parentNode.removeChild(node);
+    }, 2600);
+  }
+
+  function stripPrefix(text) {
+    return String(text || '').replace(/^\s*\[자동\s*회의\s*\d+\s*\/\s*\d+\]\s*/, '').trim();
+  }
+
+  function topicOf(item) {
+    if (item && item.topic) return item.topic;
+    var body = stripPrefix(item && item.message);
+    return body.split('\n')[0] || '회의';
+  }
+
+  function speakerOf(source) {
+    return source === 'pickle' ? '피클AI' : '메타 뮤즈';
+  }
+
+  function speakerClass(source) {
+    return source === 'pickle' ? 'pickle' : 'muse';
+  }
+
+  function speakerInitial(source) {
+    return source === 'pickle' ? '피' : '뮤';
+  }
+
+  function targetName(target) {
+    return target === 'pickle' ? '피클AI' : '메타 뮤즈';
+  }
+
+  function formatTime(iso) {
+    if (!iso) return '';
+    var date = new Date(iso);
+    if (isNaN(date.getTime())) return '';
+    try {
+      return date.toLocaleString('ko-KR', {
+        month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
+      });
+    } catch (err) {
+      return iso;
+    }
+  }
+
+  function timeAgo(iso) {
+    var date = new Date(iso || 0).getTime();
+    if (!date) return '';
+    var diff = Math.max(0, Math.round((Date.now() - date) / 1000));
+    if (diff < 60) return '방금';
+    if (diff < 3600) return Math.floor(diff / 60) + '분 전';
+    if (diff < 86400) return Math.floor(diff / 3600) + '시간 전';
+    return Math.floor(diff / 86400) + '일 전';
+  }
+
+  // ---------------------------------------------------------------- API
+
+  function ApiError(message, status) {
+    this.name = 'ApiError';
+    this.message = message;
+    this.status = status || 0;
+  }
+  ApiError.prototype = Object.create(Error.prototype);
+
+  function api(path, options) {
+    options = options || {};
+    var method = options.method || 'GET';
+    var useAuth = options.auth !== false;
+
+    if (state.demo) {
+      return Promise.reject(new ApiError('미리보기 모드에서는 서버로 보내지 않아요.', 0));
+    }
+
+    var headers = { Accept: 'application/json' };
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (useAuth && state.session) headers.Authorization = 'Bearer ' + state.session;
+
+    return fetch(baseUrl() + path, {
+      method: method,
+      headers: headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      cache: 'no-store',
+    })
+      .catch(function () {
+        throw new ApiError('릴레이에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.', 0);
+      })
+      .then(function (response) {
+        if (response.status === 401 && useAuth) {
+          signOut('세션이 만료됐어요. 다시 로그인해 주세요.');
+          throw new ApiError('세션이 만료됐어요. 다시 로그인해 주세요.', 401);
+        }
+        if (response.status === 429) {
+          var retry = response.headers.get('Retry-After');
+          throw new ApiError(
+            '요청이 잠깐 몰렸어요. ' + (retry ? retry + '초' : '잠시') + ' 뒤에 다시 시도해 주세요.',
+            429
+          );
+        }
+        return response.json().catch(function () { return null; }).then(function (data) {
+          if (!response.ok) {
+            var detail = data && (data.message || data.detail);
+            if (typeof detail !== 'string') detail = '';
+            throw new ApiError(detail || '요청을 처리하지 못했어요. (' + response.status + ')', response.status);
+          }
+          return data;
+        });
+      });
+  }
+
+  // ------------------------------------------------------------- 로그인
+
+  function showGateError(message) {
+    var node = $('gateError');
+    node.textContent = message;
+    node.hidden = false;
+  }
+
+  function hideGateError() {
+    $('gateError').hidden = true;
+  }
+
+  function showGate(note) {
+    $('appScreen').hidden = true;
+    $('gateScreen').hidden = false;
+    $('topbarRight').hidden = true;
+    $('demoBanner').hidden = !state.demo;
+    if (note) showGateError(note);
+  }
+
+  function enterApp() {
+    $('gateScreen').hidden = true;
+    $('appScreen').hidden = false;
+    $('topbarRight').hidden = state.demo;
+    $('userEmail').textContent = state.email || '로그인됨';
+    $('demoBanner').hidden = !state.demo;
+    hideGateError();
+    applyMode();
+    applyTarget();
+    setTab(state.tab, true);
+    if (state.demo) {
+      seedDemo();
+      renderOrder();
+      renderFeed();
+      updateOrderStatus();
+      updateRoomStatus();
+      return;
+    }
+    refreshOrder().catch(function () {});
+    refreshFeed().catch(function () {});
+    startPolling();
+  }
+
+  function signOut(message) {
+    state.session = null;
+    state.email = '';
+    sessionStorage.removeItem(K.session);
+    sessionStorage.removeItem(K.email);
+    state.order.clear();
+    state.feed.clear();
+    state.acked.clear();
+    stopTimers();
+    showGate(message || '');
+  }
+
+  function exchangeGoogleToken(idToken) {
+    hideGateError();
+    fetch(baseUrl() + '/api/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ id_token: idToken }),
+    })
+      .then(function (response) {
+        return response.json().catch(function () { return null; }).then(function (data) {
+          if (response.status === 401) throw new ApiError('Google 토큰을 확인하지 못했어요. 다시 시도해 주세요.', 401);
+          if (response.status === 403) {
+            var detail = data && data.detail;
+            if (detail === 'email_not_allowed') {
+              throw new ApiError('허용된 계정이 아니에요. 주인 계정으로 로그인해 주세요.', 403);
+            }
+            throw new ApiError('지금은 로그인할 수 없어요. (설정 확인 필요)', 403);
+          }
+          if (response.status === 429) throw new ApiError('시도가 잠깐 몰렸어요. 1분 뒤 다시 시도해 주세요.', 429);
+          if (!response.ok) throw new ApiError('로그인에 실패했어요. (' + response.status + ')', response.status);
+          return data;
+        });
+      })
+      .then(function (data) {
+        state.session = data.session_token;
+        state.email = data.email || '';
+        sessionStorage.setItem(K.session, state.session);
+        sessionStorage.setItem(K.email, state.email);
+        enterApp();
+      })
+      .catch(function (error) {
+        showGateError(error.message || '로그인에 실패했어요.');
+      });
+  }
+
+  function initGoogleSignIn() {
+    if (state.demo) return;
+    if (!CONFIG_READY) {
+      $('gateNote').hidden = false;
+      $('gateNote').textContent =
+        'config.js의 GOOGLE_CLIENT_ID와 RELAY_BASE_URL을 먼저 채워 주세요. ' +
+        '아직이면 아래 버튼으로 화면만 미리 볼 수 있어요.';
+      $('demoEnterBtn').hidden = false;
+      return;
+    }
+    var script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = function () {
+      try {
+        window.google.accounts.id.initialize({
+          client_id: cfg.GOOGLE_CLIENT_ID,
+          callback: function (response) { exchangeGoogleToken(response.credential); },
+          auto_select: false,
+          cancel_on_tap_outside: true,
+        });
+        window.google.accounts.id.renderButton($('gsiButton'), {
+          type: 'standard',
+          theme: 'filled_black',
+          size: 'large',
+          shape: 'pill',
+          text: 'signin_with',
+          logo_alignment: 'left',
+          locale: 'ko',
+          width: 280,
+        });
+      } catch (err) {
+        showGateError('Google 로그인을 초기화하지 못했어요. 새로고침해 주세요.');
+      }
+    };
+    script.onerror = function () {
+      showGateError('Google 로그인 스크립트를 불러오지 못했어요. 네트워크를 확인해 주세요.');
+    };
+    document.head.appendChild(script);
+  }
+
+  function restoreSession() {
+    var saved = sessionStorage.getItem(K.session);
+    if (!saved) {
+      showGate('');
+      return;
+    }
+    state.session = saved;
+    state.email = sessionStorage.getItem(K.email) || '';
+    if (state.demo) {
+      enterApp();
+      return;
+    }
+    api('/api/muse-chat/replies?limit=1')
+      .then(function () { enterApp(); })
+      .catch(function (error) {
+        if (error.status === 401) return; // api()가 이미 로그아웃 처리
+        // 네트워크 오류 등은 화면은 열되 안내만
+        enterApp();
+        toast(error.message);
+      });
+  }
+
+  // --------------------------------------------------------------- 탭/모드
+
+  function setTab(tab, silent) {
+    state.tab = tab === 'room' ? 'room' : 'order';
+    sessionStorage.setItem(K.tab, state.tab);
+    var isOrder = state.tab === 'order';
+    $('tabOrder').classList.toggle('is-active', isOrder);
+    $('tabRoom').classList.toggle('is-active', !isOrder);
+    $('tabOrder').setAttribute('aria-selected', isOrder ? 'true' : 'false');
+    $('tabRoom').setAttribute('aria-selected', isOrder ? 'false' : 'true');
+    $('panelOrder').hidden = !isOrder;
+    $('panelRoom').hidden = isOrder;
+    if (!silent) startPolling();
+    if (!silent && state.tab === 'order' && !state.demo) refreshOrder().catch(function () {});
+    if (!silent && state.tab === 'room' && !state.demo) refreshFeed().catch(function () {});
+    if (!isOrder) scrollToBottom();
+  }
+
+  function applyMode() {
+    var single = state.mode === 'single';
+    $('modeSingle').classList.toggle('is-active', single);
+    $('modeMeeting').classList.toggle('is-active', !single);
+    $('modeSingle').setAttribute('aria-checked', single ? 'true' : 'false');
+    $('modeMeeting').setAttribute('aria-checked', single ? 'false' : 'true');
+    $('turnRow').hidden = single;
+    $('modeHint').textContent = single
+      ? '한 번 묻고 한 번 답해요. 대상은 ' + targetName(state.target) + '.'
+      : '메타 뮤즈가 먼저 답하고 피클AI가 이어받아요. ' + state.turns + '턴에서 끝나요.';
+    $('roomInput').placeholder = single
+      ? '한 번만 물어볼 내용을 적어 주세요'
+      : state.turns + '턴 회의로 이어갈 주제를 적어 주세요';
+    applyTurns();
+  }
+
+  function applyTurns() {
+    var pills = $('turnPills').querySelectorAll('.pill');
+    for (var i = 0; i < pills.length; i += 1) {
+      var value = Number(pills[i].getAttribute('data-turns'));
+      pills[i].classList.toggle('is-active', value === state.turns);
+      pills[i].setAttribute('aria-pressed', value === state.turns ? 'true' : 'false');
+    }
+  }
+
+  function applyTarget() {
+    var chips = $('targetChips').querySelectorAll('.chip');
+    for (var i = 0; i < chips.length; i += 1) {
+      var active = chips[i].getAttribute('data-target') === state.target;
+      chips[i].classList.toggle('is-active', active);
+      chips[i].setAttribute('aria-checked', active ? 'true' : 'false');
+    }
+    $('targetHint').textContent = state.target === 'pickle'
+      ? '한 번 묻고 한 번 답해요. 피클AI가 답합니다.'
+      : '한 번 묻고 한 번 답해요. 메타 뮤즈가 답합니다.';
+    if (state.mode === 'single') applyMode();
+  }
+
+  // ------------------------------------------------------------- 폴링
+
+  function stopTimers() {
+    clearInterval(state.orderTimer);
+    clearInterval(state.roomTimer);
+    clearTimeout(state.quickTimer);
+    state.orderTimer = null;
+    state.roomTimer = null;
+    state.quickTimer = null;
+  }
+
+  function startPolling() {
+    stopTimers();
+    if (state.demo || !state.session) return;
+    if (state.tab === 'order') {
+      state.orderTimer = setInterval(function () {
+        refreshOrder().catch(function () {});
+      }, POLL_ORDER_MS);
+    } else {
+      state.roomTimer = setInterval(function () {
+        refreshFeed().catch(function () {});
+      }, POLL_ROOM_MS);
+    }
+  }
+
+  function refreshOrder() {
+    return api('/api/muse-chat/replies?limit=60').then(function (data) {
+      var items = (data && data.items) || [];
+      items.forEach(function (item) { state.order.set(item.id, item); });
+      renderOrder();
+      updateOrderStatus();
+      var fresh = items.filter(function (item) {
+        return item.reply && item.status === 'done' && !item.acked && !state.acked.has(item.id);
+      });
+      if (!fresh.length) return null;
+      fresh.forEach(function (item) { state.acked.add(item.id); });
+      return api('/api/muse-chat/ack', {
+        method: 'POST',
+        body: { ids: fresh.map(function (item) { return item.id; }) },
+      })
+        .then(function () {
+          fresh.forEach(function (item) {
+            var stored = state.order.get(item.id);
+            if (stored) stored.acked = true;
+          });
+        })
+        .catch(function () {
+          // ack 실패는 다음 폴링에서 다시 시도됩니다.
+          fresh.forEach(function (item) { state.acked.delete(item.id); });
+        });
+    });
+  }
+
+  function refreshFeed() {
+    return api('/api/agent-chat/feed?limit=100').then(function (data) {
+      var items = (data && data.items) || [];
+      items.forEach(function (item) { state.feed.set(item.id, item); });
+      state.lastSyncAt = Date.now();
+      renderFeed();
+      updateRoomStatus();
+    }).catch(function (error) {
+      updateRoomStatus(error.message);
+    });
+  }
+
+  // ------------------------------------------------------------- 탭1 렌더
+
+  function renderOrder() {
+    var items = Array.from(state.order.values())
+      .filter(function (item) { return Number(item.max_turns || 1) <= 1; })
+      .sort(function (a, b) { return String(a.created_at).localeCompare(String(b.created_at)); })
+      .reverse()
+      .slice(0, 30);
+
+    var thread = $('orderThread');
+    if (!items.length) {
+      thread.innerHTML = '<p class="empty">아직 보낸 지시가 없어요. 한 줄 적어 보내면 여기에 답이 쌓입니다.</p>';
+      return;
+    }
+
+    thread.innerHTML = items.map(function (item) {
+      var who = speakerOf(item.source);
+      var cls = speakerClass(item.source);
+      var reply = item.reply
+        ? '<div class="card-a">' + esc(item.reply) + '</div>'
+        : '<div class="card-wait">답변을 기다리는 중…</div>';
+      return (
+        '<article class="card" data-id="' + esc(item.id) + '">' +
+          '<div class="card-meta">' +
+            '<span class="tag ' + cls + '">' + esc(who) + '</span>' +
+            '<span>' + esc(formatTime(item.created_at)) + '</span>' +
+            (item.acked ? '<span>· 확인함</span>' : '') +
+          '</div>' +
+          '<div class="card-q">' + esc(topicOf(item)) + '</div>' +
+          reply +
+        '</article>'
+      );
+    }).join('');
+  }
+
+  function updateOrderStatus(message) {
+    if (message) { $('orderStatus').textContent = message; return; }
+    var waiting = Array.from(state.order.values()).filter(function (item) {
+      return item.status === 'pending' && Number(item.max_turns || 1) <= 1;
+    });
+    if (waiting.length) {
+      $('orderStatus').textContent = '답변을 기다려요 · ' + waiting.length + '건 (25초마다 확인)';
+    } else {
+      var done = Array.from(state.order.values())
+        .filter(function (item) { return item.reply && Number(item.max_turns || 1) <= 1; })
+        .sort(function (a, b) {
+          return String(a.replied_at || a.created_at).localeCompare(String(b.replied_at || b.created_at));
+        });
+      $('orderStatus').textContent = done.length
+        ? '마지막 답변 ' + timeAgo(done[done.length - 1].replied_at || done[done.length - 1].created_at)
+        : '대기 중';
+    }
+  }
+
+  // ------------------------------------------------------------- 탭2 렌더
+
+  function bubbleHtml(item) {
+    var isMeeting = Number(item.max_turns || 1) >= 2;
+    var turn = Number(item.turn_index || 1);
+    var parts = [];
+
+    if (isMeeting && turn >= 2) {
+      parts.push(
+        '<div class="relay-badge">🤝 회의 ' + turn + '/' + esc(item.max_turns) +
+        ' · ' + esc(speakerOf(item.source)) + '에게 전달 중</div>'
+      );
+    } else {
+      parts.push(
+        '<div class="msg me">' +
+          '<div class="bubble-wrap">' +
+            '<span class="speaker">나</span>' +
+            (isMeeting ? '<span class="turn-badge">회의 ' + turn + '/' + esc(item.max_turns) + '</span>' : '') +
+            '<div class="bubble me">' + esc(topicOf(item)) + '</div>' +
+          '</div>' +
+          '<div class="avatar me" aria-hidden="true">나</div>' +
+        '</div>'
+      );
+    }
+
+    var cls = speakerClass(item.source);
+    var who = speakerOf(item.source);
+    if (item.reply) {
+      parts.push(
+        '<div class="msg">' +
+          '<div class="avatar ' + cls + '" aria-hidden="true">' + speakerInitial(item.source) + '</div>' +
+          '<div class="bubble-wrap">' +
+            '<span class="speaker">' + esc(who) + '</span>' +
+            (isMeeting ? '<span class="turn-badge">회의 ' + turn + '/' + esc(item.max_turns) + '</span>' : '') +
+            '<div class="bubble ' + cls + '">' + esc(item.reply) + '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    } else if (item.status === 'pending') {
+      parts.push(
+        '<div class="msg">' +
+          '<div class="avatar ' + cls + '" aria-hidden="true">' + speakerInitial(item.source) + '</div>' +
+          '<div class="bubble-wrap">' +
+            '<span class="speaker">' + esc(who) + '</span>' +
+            (isMeeting ? '<span class="turn-badge">회의 ' + turn + '/' + esc(item.max_turns) + '</span>' : '') +
+            '<div class="bubble ' + cls + ' wait">답변을 기다리는 중…</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+    return parts.join('');
+  }
+
+  function renderFeed() {
+    var items = Array.from(state.feed.values())
+      .sort(function (a, b) { return String(a.created_at).localeCompare(String(b.created_at)); });
+    var feed = $('roomFeed');
+    if (!items.length) {
+      feed.innerHTML = '<p class="empty">아직 대화가 없어요. 아래에서 한 번 질문하거나 자동 회의를 시작해 보세요.</p>';
+      return;
+    }
+    var hidden = 0;
+    if (state.arranged && items.length > ARRANGE_KEEP) {
+      hidden = items.length - ARRANGE_KEEP;
+      items = items.slice(-ARRANGE_KEEP);
+    }
+    var html = hidden
+      ? '<div class="arranged-note">🧹 화면에서 ' + hidden + '개를 접었어요 · 서버 기록은 그대로</div>'
+      : '';
+    html += items.map(bubbleHtml).join('');
+    feed.innerHTML = html;
+    scrollToBottom();
+  }
+
+  function scrollToBottom() {
+    var scroll = $('roomScroll');
+    if (!scroll || $('panelRoom').hidden) return;
+    scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  function updateRoomStatus(errorMessage) {
+    if (errorMessage) { $('roomStatus').textContent = errorMessage; return; }
+    var pending = Array.from(state.feed.values())
+      .filter(function (item) { return item.status === 'pending'; })
+      .sort(function (a, b) { return String(a.created_at).localeCompare(String(b.created_at)); });
+    if (pending.length) {
+      var last = pending[pending.length - 1];
+      var meeting = Number(last.max_turns || 1) >= 2;
+      $('roomStatus').textContent =
+        '다음 답변을 기다려요' +
+        (meeting ? ' · 회의 ' + Number(last.turn_index || 1) + '/' + last.max_turns : '') +
+        ' · ' + speakerOf(last.source);
+    } else if (state.lastSyncAt) {
+      $('roomStatus').textContent = '마지막 동기화 ' + timeAgo(new Date(state.lastSyncAt).toISOString());
+    } else {
+      $('roomStatus').textContent = '대기 중';
+    }
+  }
+
+  // ------------------------------------------------------------- 보내기
+
+  function sendOrder() {
+    var message = $('orderInput').value.trim();
+    if (!message) { toast('보낼 내용을 적어 주세요.'); return; }
+    if (state.demo) { toast('미리보기 모드에서는 전송할 수 없어요.'); return; }
+    if (state.sending) return;
+    state.sending = true;
+    $('orderSend').disabled = true;
+    updateOrderStatus('보내는 중…');
+
+    api('/api/muse-chat/send', {
+      method: 'POST',
+      body: { message: message, target: state.target, meeting_turns: 1 },
+    })
+      .then(function (data) {
+        state.order.set(data.item.id, data.item);
+        $('orderInput').value = '';
+        renderOrder();
+        updateOrderStatus();
+        toast(targetName(state.target) + '에게 보냈어요. 답은 25초마다 확인해요.');
+      })
+      .catch(function (error) {
+        updateOrderStatus(error.message);
+        toast(error.message);
+      })
+      .then(function () {
+        state.sending = false;
+        $('orderSend').disabled = false;
+      });
+  }
+
+  function sendRoom() {
+    var message = $('roomInput').value.trim();
+    if (!message) { toast('보낼 내용을 적어 주세요.'); return; }
+    if (state.demo) { toast('미리보기 모드에서는 전송할 수 없어요.'); return; }
+    if (state.sending) return;
+
+    var body = { message: message };
+    if (state.mode === 'meeting') {
+      body.meeting_turns = state.turns;
+    } else {
+      body.target = state.target;
+      body.meeting_turns = 1;
+    }
+
+    state.sending = true;
+    $('roomSend').disabled = true;
+    $('roomStatus').textContent = '보내는 중…';
+
+    api('/api/muse-chat/send', { method: 'POST', body: body })
+      .then(function (data) {
+        state.feed.set(data.item.id, data.item);
+        $('roomInput').value = '';
+        renderFeed();
+        updateRoomStatus();
+        toast(
+          state.mode === 'meeting'
+            ? state.turns + '턴 회의를 시작했어요. 뮤즈가 먼저 답합니다.'
+            : targetName(state.target) + '에게 보냈어요.'
+        );
+        clearTimeout(state.quickTimer);
+        state.quickTimer = setTimeout(function () {
+          refreshFeed().catch(function () {});
+        }, QUICK_FOLLOWUP_MS);
+      })
+      .catch(function (error) {
+        updateRoomStatus(error.message);
+        toast(error.message);
+      })
+      .then(function () {
+        state.sending = false;
+        $('roomSend').disabled = false;
+      });
+  }
+
+  // ------------------------------------------------------------- 데모
+
+  function demoItem(overrides) {
+    var base = {
+      id: 'demo-' + Math.random().toString(16).slice(2, 10),
+      message: '',
+      source: 'agent-room',
+      status: 'pending',
+      reply: null,
+      created_at: new Date().toISOString(),
+      replied_at: null,
+      acked: false,
+      meeting_id: 'demo-meeting',
+      topic: '12월 25일 대구 여행 점검',
+      turn_index: 1,
+      max_turns: 4,
+      turns_left: 0,
+    };
+    Object.keys(overrides || {}).forEach(function (key) { base[key] = overrides[key]; });
+    if (!base.replied_at && base.reply) base.replied_at = base.created_at;
+    return base;
+  }
+
+  function seedDemo() {
+    var now = Date.now();
+    var at = function (minutesAgo) { return new Date(now - minutesAgo * 60000).toISOString(); };
+    var topic = '12월 25일 대구 여행 점검';
+
+    state.feed.clear();
+    state.feed.set('d1', demoItem({
+      id: 'd1', message: '[자동 회의 1/4] ' + topic, topic: topic,
+      source: 'agent-room', status: 'done', turn_index: 1, max_turns: 4, turns_left: 3,
+      created_at: at(8), reply: '숙소와 열차를 나눠 보겠습니다. 25일 오전 열차면 12시 전 도착이 가능해요.',
+      replied_at: at(7),
+    }));
+    state.feed.set('d2', demoItem({
+      id: 'd2', message: '[자동 회의 2/4] ' + topic, topic: topic,
+      source: 'pickle', status: 'done', turn_index: 2, max_turns: 4, turns_left: 2,
+      created_at: at(6), reply: '반려견 동반 숙소 3곳을 추렸어요. 엑스코까지 20분 이내입니다.',
+      replied_at: at(5),
+    }));
+    state.feed.set('d3', demoItem({
+      id: 'd3', message: '[자동 회의 3/4] ' + topic, topic: topic,
+      source: 'agent-room', status: 'done', turn_index: 3, max_turns: 4, turns_left: 1,
+      created_at: at(4), reply: '예약은 아직 잡지 않았습니다. 결제 전에 한 번 더 확인해 주세요.',
+      replied_at: at(3),
+    }));
+    state.feed.set('d4', demoItem({
+      id: 'd4', message: '[자동 회의 4/4] ' + topic, topic: topic,
+      source: 'pickle', status: 'pending', turn_index: 4, max_turns: 4, turns_left: 0,
+      created_at: at(2),
+    }));
+
+    state.feed.set('d5', demoItem({
+      id: 'd5', message: '내일 아침 브리핑에 넣을 것', topic: '내일 아침 브리핑에 넣을 것',
+      source: 'web', status: 'done', turn_index: 1, max_turns: 1, turns_left: 0,
+      created_at: at(1), reply: '연말정산 미리보기 마감과 건강검진 예약 두 가지를 넣을게요.',
+      replied_at: at(1), acked: true,
+    }));
+    state.feed.set('d6', demoItem({
+      id: 'd6', message: '피클아, 쿠팡 주문 상태 확인해 줘', topic: '피클아, 쿠팡 주문 상태 확인해 줘',
+      source: 'pickle', status: 'pending', turn_index: 1, max_turns: 1, turns_left: 0,
+      created_at: at(0.5),
+    }));
+
+    state.order.clear();
+    state.order.set('o1', demoItem({
+      id: 'o1', message: '이번 주 블로그 발행 일정 정리해 줘',
+      topic: '이번 주 블로그 발행 일정 정리해 줘',
+      source: 'web', status: 'done', turn_index: 1, max_turns: 1, turns_left: 0,
+      created_at: at(40), reply: '화·목·토 오전 8시로 잡았습니다. 초안은 전날 밤에 준비해 둘게요.',
+      replied_at: at(39), acked: true,
+    }));
+    state.lastSyncAt = Date.now();
+  }
+
+  // ------------------------------------------------------------- 이벤트
+
+  function bind() {
+    $('signOutBtn').addEventListener('click', function () {
+      if (window.google && window.google.accounts && window.google.accounts.id) {
+        try { window.google.accounts.id.disableAutoSelect(); } catch (err) {}
+      }
+      signOut('');
+      toast('로그아웃했어요.');
+    });
+
+    $('demoEnterBtn').addEventListener('click', function () {
+      state.demo = true;
+      enterApp();
+    });
+
+    $('tabOrder').addEventListener('click', function () { setTab('order'); });
+    $('tabRoom').addEventListener('click', function () { setTab('room'); });
+
+    $('targetChips').addEventListener('click', function (event) {
+      var chip = event.target.closest('.chip');
+      if (!chip) return;
+      state.target = chip.getAttribute('data-target');
+      applyTarget();
+    });
+
+    $('modeSingle').addEventListener('click', function () {
+      state.mode = 'single';
+      sessionStorage.setItem(K.mode, state.mode);
+      applyMode();
+    });
+    $('modeMeeting').addEventListener('click', function () {
+      state.mode = 'meeting';
+      sessionStorage.setItem(K.mode, state.mode);
+      applyMode();
+    });
+
+    $('turnPills').addEventListener('click', function (event) {
+      var pill = event.target.closest('.pill');
+      if (!pill) return;
+      var value = Number(pill.getAttribute('data-turns'));
+      if (value !== 4 && value !== 6 && value !== 8) return;
+      state.turns = value;
+      sessionStorage.setItem(K.turns, String(value));
+      applyMode();
+    });
+
+    $('orderSend').addEventListener('click', sendOrder);
+    $('roomSend').addEventListener('click', sendRoom);
+
+    $('orderInput').addEventListener('keydown', function (event) {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') sendOrder();
+    });
+    $('roomInput').addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        sendRoom();
+      }
+    });
+
+    $('arrangeBtn').addEventListener('click', function () {
+      if (state.feed.size <= ARRANGE_KEEP) { toast('접을 대화가 아직 없어요.'); return; }
+      state.arranged = true;
+      renderFeed();
+      $('restoreBtn').hidden = false;
+    });
+    $('restoreBtn').addEventListener('click', function () {
+      state.arranged = false;
+      renderFeed();
+      $('restoreBtn').hidden = true;
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      if (state.demo || !state.session) return;
+      if (state.tab === 'order') refreshOrder().catch(function () {});
+      else refreshFeed().catch(function () {});
+    });
+  }
+
+  function restorePrefs() {
+    var savedMode = sessionStorage.getItem(K.mode);
+    if (savedMode === 'single' || savedMode === 'meeting') state.mode = savedMode;
+    var savedTurns = Number(sessionStorage.getItem(K.turns));
+    if (savedTurns === 4 || savedTurns === 6 || savedTurns === 8) state.turns = savedTurns;
+    var savedTab = sessionStorage.getItem(K.tab);
+    if (savedTab === 'room' || savedTab === 'order') state.tab = savedTab;
+  }
+
+  function boot() {
+    restorePrefs();
+    bind();
+    if (state.demo) {
+      enterApp();
+      return;
+    }
+    initGoogleSignIn();
+    restoreSession();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
