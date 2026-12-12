@@ -7,7 +7,7 @@
 // 이 두 값을 바꾸면 로그인이 켜집니다. 그대로 두면 로그인 화면에서
 // "설정이 필요해요" 안내가 뜨고, ?demo=1 로 화면만 미리 볼 수 있습니다.
 window.AI_OFFICE_CONFIG = {
-  GOOGLE_CLIENT_ID: "YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com",
-  RELAY_BASE_URL: "https://YOUR-SERVICE.onrender.com",
+  GOOGLE_CLIENT_ID: "582050177940-1te1i1mmsdgj1pqsp0do7p39qp0mneqd.apps.googleusercontent.com",
+  RELAY_BASE_URL: "https://ai-office-relay-t99w.onrender.com",
   APP_TITLE: "AI 비서실",
 };
