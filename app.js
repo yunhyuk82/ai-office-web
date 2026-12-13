@@ -24,6 +24,7 @@
 
   var POLL_ORDER_MS = 25000;   // 탭1: 25초
   var POLL_ROOM_MS = 28000;    // 탭2: 28초
+  var USAGE_REFRESH_MS = 60000; // 사용량 패널: 1분
   var QUICK_FOLLOWUP_MS = 9000;
   var ARRANGE_KEEP = 4;        // '정리'는 화면에서 마지막 4개만 남깁니다
 
@@ -44,6 +45,9 @@
     roomTimer: null,
     quickTimer: null,
     lastSyncAt: 0,
+    usage: null,
+    usageAt: 0,
+    usageLoading: false,
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -88,16 +92,19 @@
   }
 
   function speakerOf(source) {
+    if (source === 'system') return '알림';
     if (source === 'claude') return '클로드';
     return source === 'pickle' ? '피클AI' : '메타 뮤즈';
   }
 
   function speakerClass(source) {
+    if (source === 'system') return 'system';
     if (source === 'claude') return 'claude';
     return source === 'pickle' ? 'pickle' : 'muse';
   }
 
   function speakerInitial(source) {
+    if (source === 'system') return '!';
     if (source === 'claude') return '클';
     return source === 'pickle' ? '피' : '뮤';
   }
@@ -223,6 +230,7 @@
       seedDemo();
       renderOrder();
       renderFeed();
+      renderUsage();
       updateOrderStatus();
       updateRoomStatus();
       return;
@@ -240,6 +248,8 @@
     state.order.clear();
     state.feed.clear();
     state.acked.clear();
+    state.usage = null;
+    state.usageAt = 0;
     stopTimers();
     showGate(message || '');
   }
@@ -357,6 +367,7 @@
     if (!silent) startPolling();
     if (!silent && state.tab === 'order' && !state.demo) refreshOrder().catch(function () {});
     if (!silent && state.tab === 'room' && !state.demo) refreshFeed().catch(function () {});
+    if (!isOrder && !state.demo) refreshUsage(false);
     if (!isOrder) scrollToBottom();
   }
 
@@ -458,6 +469,7 @@
       state.lastSyncAt = Date.now();
       renderFeed();
       updateRoomStatus();
+      refreshUsage(false);
     }).catch(function (error) {
       updateRoomStatus(error.message);
     });
@@ -616,6 +628,134 @@
     }
   }
 
+  // ------------------------------------------------------------- 사용량 패널
+
+  function fmtNum(value) {
+    return Number(value || 0).toLocaleString('ko-KR');
+  }
+
+  function fmtUsd(value) {
+    var n = Number(value);
+    return '$' + (n < 1 ? n.toFixed(4) : n.toFixed(2));
+  }
+
+  function fmtKrw(value) {
+    return '₩' + Number(value).toLocaleString('ko-KR');
+  }
+
+  // '예상 $0.0123 · ₩17' / 보고 없음 '미집계' / 단가 없음 '단가 없음'
+  function costText(entry) {
+    if (!entry || !entry.calls) return '<span class="muted">미집계</span>';
+    if (entry.cost_usd === null || entry.cost_usd === undefined) {
+      return '<span class="muted">단가 없음</span>';
+    }
+    var text = '예상 ' + esc(fmtUsd(entry.cost_usd));
+    if (entry.cost_krw !== null && entry.cost_krw !== undefined) text += ' · ' + esc(fmtKrw(entry.cost_krw));
+    if (entry.unpriced_calls) text += ' <span class="muted">(단가 없는 ' + esc(entry.unpriced_calls) + '회 제외)</span>';
+    return text;
+  }
+
+  function usageRow(entry, label, isTotal) {
+    var tokens = entry && entry.calls
+      ? '입력 ' + fmtNum(entry.input_tokens) + ' · 출력 ' + fmtNum(entry.output_tokens)
+      : '';
+    return '<div class="usage-row' + (isTotal ? ' is-total' : '') + '">' +
+      '<span class="usage-name">' + esc(label) + '</span>' +
+      '<span class="usage-tokens">' + esc(tokens || '토큰 보고 없음') + '</span>' +
+      '<span class="usage-cost">' + costText(entry) + '</span>' +
+    '</div>';
+  }
+
+  function periodHtml(title, period) {
+    var rows = (period.participants || []).map(function (p) { return usageRow(p, p.label, false); });
+    rows.push(usageRow(period.total, '합계', true));
+    return '<section class="usage-sec"><h4>' + esc(title) + '</h4>' + rows.join('') + '</section>';
+  }
+
+  function budgetHtml(data) {
+    var b = data.budget || {};
+    if (!b.monthly_budget_usd) return '';
+    var ratio = Math.max(0, Math.min(1, Number(b.ratio) || 0));
+    var level = b.blocked ? 'danger' : (ratio >= 0.8 ? 'warn' : '');
+    var limit = fmtUsd(b.monthly_budget_usd) +
+      (b.monthly_budget_krw !== null && b.monthly_budget_krw !== undefined ? ' (' + fmtKrw(b.monthly_budget_krw) + ')' : '');
+    var used = fmtUsd(b.used_usd) +
+      (b.used_krw !== null && b.used_krw !== undefined ? ' (' + fmtKrw(b.used_krw) + ')' : '');
+    var html = '<section class="usage-sec"><h4>월 예산</h4>' +
+      '<div class="usage-bar ' + level + '" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
+        Math.round(ratio * 100) + '"><i style="width:' + Math.round(ratio * 100) + '%"></i></div>' +
+      '<div>예상 비용 ' + esc(used) + ' / 예산 ' + esc(limit) + ' · ' + Math.round((Number(b.ratio) || 0) * 100) + '%</div>';
+    if (b.blocked) {
+      html += '<p class="usage-alert">예산을 넘어 새 토론(주제:)과 자동 회의를 시작하지 않아요. 단일 질문과 진행 중인 토론은 계속돼요.</p>';
+    }
+    if (!b.enforceable) {
+      html += '<p class="usage-warn">서버에 모델 단가가 설정되지 않아 예산 상한이 동작하지 않아요.</p>';
+    }
+    return html + '</section>';
+  }
+
+  function meetingsHtml(data) {
+    var list = data.meetings || [];
+    var avg = data.avg_meeting_cost_usd;
+    var head = '<h4>토론 1회당 예상 비용</h4>';
+    if (!list.length) {
+      return '<section class="usage-sec">' + head + '<p class="usage-foot">이번 달 집계된 토론이 아직 없어요.</p></section>';
+    }
+    var avgText = (avg === null || avg === undefined)
+      ? '평균 계산 불가(단가 없음)'
+      : '평균 ' + fmtUsd(avg) + (data.avg_meeting_cost_krw !== null && data.avg_meeting_cost_krw !== undefined
+          ? ' · ' + fmtKrw(data.avg_meeting_cost_krw) : '') + ' (이번 달 ' + fmtNum(data.meeting_count_month) + '회)';
+    var rows = list.map(function (m) {
+      var cost = (m.cost_usd === null || m.cost_usd === undefined) ? '단가 없음' : fmtUsd(m.cost_usd) +
+        (m.cost_krw !== null && m.cost_krw !== undefined ? ' · ' + fmtKrw(m.cost_krw) : '');
+      return '<div class="usage-meeting"><span class="topic">' + esc(m.topic || '(주제 없음)') +
+        '</span><span class="cost">' + esc(cost) + '</span></div>';
+    });
+    return '<section class="usage-sec">' + head + '<p class="usage-foot">' + esc(avgText) + '</p>' + rows.join('') + '</section>';
+  }
+
+  function renderUsage() {
+    var line = $('usageLine');
+    var body = $('usageBody');
+    var data = state.usage;
+    if (!data) {
+      line.textContent = state.usageLoading ? '불러오는 중…' : '불러오지 못했어요';
+      return;
+    }
+    var month = data.month && data.month.total;
+    if (!month || !month.calls) {
+      line.textContent = '이번 달 집계된 사용량 없음';
+    } else if (month.cost_usd === null || month.cost_usd === undefined) {
+      line.textContent = '이번 달 ' + fmtNum(month.total_tokens) + ' 토큰 · 단가 미설정';
+    } else {
+      line.textContent = '이번 달 예상 ' + fmtUsd(month.cost_usd) +
+        (month.cost_krw !== null && month.cost_krw !== undefined ? ' · ' + fmtKrw(month.cost_krw) : '');
+    }
+    body.innerHTML =
+      budgetHtml(data) +
+      periodHtml('이번 달 (' + (data.timezone || 'KST') + ')', data.month || {}) +
+      periodHtml('오늘', data.today || {}) +
+      meetingsHtml(data) +
+      '<p class="usage-foot">' + esc(data.note || '') + ' 예상 비용은 서버에 설정된 모델 단가로 계산한 값이라 실제 청구액과 다를 수 있어요.</p>';
+  }
+
+  function refreshUsage(force) {
+    if (state.demo || !state.session) return Promise.resolve();
+    if (state.usageLoading) return Promise.resolve();
+    if (!force && Date.now() - state.usageAt < USAGE_REFRESH_MS) return Promise.resolve();
+    state.usageLoading = true;
+    return api('/api/usage')
+      .then(function (data) {
+        state.usage = data;
+        state.usageAt = Date.now();
+      })
+      .catch(function () { /* 패널만 실패해도 채팅은 계속 동작합니다 */ })
+      .then(function () {
+        state.usageLoading = false;
+        renderUsage();
+      });
+  }
+
   // ------------------------------------------------------------- 보내기
 
   function sendOrder() {
@@ -636,6 +776,10 @@
         $('orderInput').value = '';
         renderOrder();
         updateOrderStatus();
+        if (data.blocked) {
+          toast('월 예산을 넘어 새 토론을 시작하지 않았어요.');
+          return;
+        }
         toast(targetName(state.target) + '에게 보냈어요. 답은 25초마다 확인해요.');
       })
       .catch(function (error) {
@@ -672,6 +816,11 @@
         $('roomInput').value = '';
         renderFeed();
         updateRoomStatus();
+        if (data.blocked) {
+          toast('월 예산을 넘어 새 토론을 시작하지 않았어요.');
+          refreshUsage(true);
+          return;
+        }
         toast(
           state.mode === 'meeting'
             ? state.turns + '턴 회의를 시작했어요. 뮤즈가 먼저 답합니다.'
@@ -715,11 +864,37 @@
     return base;
   }
 
+  function demoUsage() {
+    var p = function (key, label, inp, out, cost, calls) {
+      return {
+        participant: key, label: label, input_tokens: inp, output_tokens: out, total_tokens: inp + out,
+        calls: calls, unpriced_calls: 0, reported: calls > 0,
+        cost_usd: calls ? cost : 0, cost_krw: calls ? Math.round(cost * 1400) : 0,
+      };
+    };
+    return {
+      ok: true, timezone: 'Asia/Seoul', cost_label: '예상 비용', usd_krw_rate: 1400, prices_configured: true,
+      note: '뮤즈·피클은 토큰 수를 보내지 않아 미집계입니다. 보고하는 워커(클로드 등)만 집계됩니다.',
+      today: { participants: [p('agent-room', '메타 뮤즈', 0, 0, 0, 0), p('pickle', '피클AI', 0, 0, 0, 0), p('claude', '클로드', 9800, 2100, 0.061, 3)],
+               total: p('total', '합계', 9800, 2100, 0.061, 3) },
+      month: { participants: [p('agent-room', '메타 뮤즈', 0, 0, 0, 0), p('pickle', '피클AI', 0, 0, 0, 0), p('claude', '클로드', 118400, 25300, 0.7347, 41)],
+               total: p('total', '합계', 118400, 25300, 0.7347, 41) },
+      meetings: [
+        { meeting_id: 'm2', topic: '12월 25일 대구 여행 점검', started_at: new Date().toISOString(), calls: 4, input_tokens: 9800, output_tokens: 2100, cost_usd: 0.061, cost_krw: 85 },
+        { meeting_id: 'm1', topic: '연말 이벤트 어떻게 할까', started_at: new Date().toISOString(), calls: 4, input_tokens: 11800, output_tokens: 2500, cost_usd: 0.0729, cost_krw: 102 },
+      ],
+      meeting_count_month: 9, avg_meeting_cost_usd: 0.0816, avg_meeting_cost_krw: 114,
+      budget: { monthly_budget_usd: 1, monthly_budget_krw: 1400, used_usd: 0.7347, used_krw: 1029, remaining_usd: 0.2653,
+                ratio: 0.7347, blocked: false, unpriced_calls: 0, enforceable: true },
+    };
+  }
+
   function seedDemo() {
     var now = Date.now();
     var at = function (minutesAgo) { return new Date(now - minutesAgo * 60000).toISOString(); };
     var topic = '12월 25일 대구 여행 점검';
 
+    state.usage = demoUsage();
     state.feed.clear();
     state.feed.set('d1', demoItem({
       id: 'd1', message: '[자동 회의 1/4] ' + topic, topic: topic,
@@ -786,6 +961,9 @@
 
     $('tabOrder').addEventListener('click', function () { setTab('order'); });
     $('tabRoom').addEventListener('click', function () { setTab('room'); });
+    $('usagePanel').addEventListener('toggle', function () {
+      if ($('usagePanel').open) refreshUsage(true);
+    });
 
     $('targetChips').addEventListener('click', function (event) {
       var chip = event.target.closest('.chip');
