@@ -94,18 +94,21 @@
   function speakerOf(source) {
     if (source === 'system') return '알림';
     if (source === 'claude') return '클로드';
+    if (source === 'gpt') return 'GPT';
     return source === 'pickle' ? '피클AI' : '메타 뮤즈';
   }
 
   function speakerClass(source) {
     if (source === 'system') return 'system';
     if (source === 'claude') return 'claude';
+    if (source === 'gpt') return 'gpt';
     return source === 'pickle' ? 'pickle' : 'muse';
   }
 
   function speakerInitial(source) {
     if (source === 'system') return '!';
     if (source === 'claude') return '클';
+    if (source === 'gpt') return 'G';
     return source === 'pickle' ? '피' : '뮤';
   }
 
