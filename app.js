@@ -95,6 +95,7 @@
     if (source === 'system') return '알림';
     if (source === 'claude') return '클로드';
     if (source === 'gpt') return 'GPT';
+    if (source === 'local') return '로컬';
     return source === 'pickle' ? '피클AI' : '메타 뮤즈';
   }
 
@@ -102,6 +103,7 @@
     if (source === 'system') return 'system';
     if (source === 'claude') return 'claude';
     if (source === 'gpt') return 'gpt';
+    if (source === 'local') return 'local';
     return source === 'pickle' ? 'pickle' : 'muse';
   }
 
@@ -109,6 +111,7 @@
     if (source === 'system') return '!';
     if (source === 'claude') return '클';
     if (source === 'gpt') return 'G';
+    if (source === 'local') return '로';
     return source === 'pickle' ? '피' : '뮤';
   }
 
@@ -121,6 +124,7 @@
     'pickle': { full: '자료조사·확인·실행', mid: '자료조사·실행', compact: '조사·실행' },
     'claude': { full: '검증·반박', mid: '검증', compact: '검증' },
     'gpt': { full: '비교·요약', mid: '요약', compact: '요약' },
+    'local': { full: '로컬 아이디어', mid: '아이디어', compact: '아이디어' },
   };
   // 데모(?demo=1)는 서버 없이 같은 구성으로 그립니다.
   var DEMO_CONFIG = {

@@ -16,6 +16,8 @@
   --claude-ink: #7a3410;
   --gpt: #e2eefb;        /* GPT: 왼쪽 하늘 */
   --gpt-ink: #1b3f66;
+  --local: #ecf4d9;      /* 로컬: 왼쪽 연두 */
+  --local-ink: #3d5a1e;
   --accent: #16161a;
   --radius: 16px;
   --shadow: 0 1px 2px rgba(20, 20, 25, 0.06), 0 8px 24px rgba(20, 20, 25, 0.05);
@@ -218,6 +220,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .tag.muse { background: var(--muse); color: var(--muse-ink); }
 .tag.claude { background: var(--claude); color: var(--claude-ink); }
 .tag.gpt { background: var(--gpt); color: var(--gpt-ink); }
+.tag.local { background: var(--local); color: var(--local-ink); }
 .tag.meeting { background: #f1efe8; color: #5c5a51; }
 
 .empty { color: var(--ink-faint); font-size: 13px; text-align: center; padding: 22px 8px; margin: 0; }
@@ -240,6 +243,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .avatar.muse { background: var(--muse); color: var(--muse-ink); }
 .avatar.claude { background: var(--claude); color: var(--claude-ink); }
 .avatar.gpt { background: var(--gpt); color: var(--gpt-ink); }
+.avatar.local { background: var(--local); color: var(--local-ink); }
 .avatar.me { background: var(--me); color: #3a3000; }
 
 /* 보낸 시각 — 말풍선 바깥의 작은 회색 글자 */
@@ -269,6 +273,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .bubble.muse { background: var(--muse); color: var(--muse-ink); border-bottom-left-radius: 5px; }
 .bubble.claude { background: var(--claude); color: var(--claude-ink); border-bottom-left-radius: 5px; }
 .bubble.gpt { background: var(--gpt); color: var(--gpt-ink); border-bottom-left-radius: 5px; }
+.bubble.local { background: var(--local); color: var(--local-ink); border-bottom-left-radius: 5px; }
 .bubble.wait { background: #efeee9; color: var(--ink-faint); font-style: italic; }
 
 .turn-badge {
@@ -412,6 +417,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .role-dot.pickle { background: #3fae86; }
 .role-dot.claude { background: #dd8a52; }
 .role-dot.gpt { background: #5b96cc; }
+.role-dot.local { background: #86a94e; }
 .role-name { font-weight: 700; color: var(--ink); }
 .role-text { display: none; color: var(--ink-faint); }
 .role-mid { display: inline; }
