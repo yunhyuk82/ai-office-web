@@ -1,9 +1,9 @@
 /* AI 비서실 서비스워커
- * 목적: 홈 화면 설치(PWA)와 앱 셸 오프라인 표시.
+ * 목적: 홈 화면 설치(PWA) + 앱 셸 오프라인 표시.
  * 원칙
- *  - /api/ 요청과 다른 출처(릴레이 서버·Google 로그인)는 절대 캐시하지 않고 네트워크로 통과.
- *  - 화면(HTML)은 네트워크 우선 → 새 배포가 바로 보임. 실패하면 캐시된 셸.
- *  - 정적 파일은 캐시 우선이지만 캐시 이름에 버전이 붙어 새 배포 때 통째로 교체됨.
+ *  - /api/ 요청과 다른 출처(릴레이 서버·Google 로그인·OAuth)는 절대 캐시하지 않고 네트워크로 통과.
+ *  - 같은 출처의 화면·파일은 **네트워크 우선**(배포하면 바로 새 화면) → 실패하면 캐시된 셸.
+ *  - 캐시 이름에 버전을 붙여, 버전이 바뀌면 활성화 때 옛 캐시를 지웁니다.
  */
 var CACHE_VERSION = 'ai-office-web-v1';
 var CACHE_PREFIX = 'ai-office-web-';
@@ -60,39 +60,27 @@ function isBypassed(url) {
   return false;
 }
 
-function networkFirst(request) {
-  return fetch(request).then(function (response) {
+function fromCache(request, isDocument) {
+  return caches.match(request, { ignoreSearch: true }).then(function (cached) {
+    if (cached) return cached;
+    return isDocument ? caches.match('index.html') : undefined;
+  }).then(function (fallback) {
+    if (fallback) return fallback;
+    return new Response('', { status: 504, statusText: 'offline' });
+  });
+}
+
+function networkFirst(request, isDocument) {
+  // 브라우저 HTTP 캐시(GitHub Pages: max-age=600)에 가려 새 배포가 늦게 보이지 않도록
+  // 항상 서버에 확인(no-cache)하고, 성공한 응답으로 SW 캐시를 갱신합니다.
+  return fetch(request, { cache: 'no-cache' }).then(function (response) {
     if (response && response.ok && response.type === 'basic') {
       var copy = response.clone();
       caches.open(CACHE_VERSION).then(function (cache) { cache.put(request, copy); });
     }
     return response;
   }).catch(function () {
-    return caches.match(request, { ignoreSearch: true }).then(function (cached) {
-      if (cached) return cached;
-      return caches.match('index.html');
-    });
-  });
-}
-
-function cacheFirst(request) {
-  return caches.match(request, { ignoreSearch: true }).then(function (cached) {
-    if (cached) {
-      // 뒤에서 조용히 최신 파일로 바꿔 둡니다(다음 실행부터 반영).
-      fetch(request).then(function (response) {
-        if (response && response.ok && response.type === 'basic') {
-          caches.open(CACHE_VERSION).then(function (cache) { cache.put(request, response); });
-        }
-      }).catch(function () {});
-      return cached;
-    }
-    return fetch(request).then(function (response) {
-      if (response && response.ok && response.type === 'basic') {
-        var copy = response.clone();
-        caches.open(CACHE_VERSION).then(function (cache) { cache.put(request, copy); });
-      }
-      return response;
-    });
+    return fromCache(request, isDocument);
   });
 }
 
@@ -107,8 +95,8 @@ self.addEventListener('fetch', function (event) {
 
   var accept = request.headers.get('accept') || '';
   var isDocument = request.mode === 'navigate' ||
-    (request.destination === 'document') ||
+    request.destination === 'document' ||
     accept.indexOf('text/html') !== -1;
 
-  event.respondWith(isDocument ? networkFirst(request) : cacheFirst(request));
+  event.respondWith(networkFirst(request, isDocument));
 });
