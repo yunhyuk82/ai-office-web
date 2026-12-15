@@ -1,0 +1,42 @@
+{
+  "name": "AI 비서실",
+  "short_name": "비서실",
+  "description": "피클·메타 뮤즈·클로드·GPT가 한 방에서 회의하는 AI 비서실",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/ai-office-web/",
+  "scope": "/ai-office-web/",
+  "id": "/ai-office-web/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#141A2E",
+  "theme_color": "#141A2E",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

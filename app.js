@@ -717,21 +717,45 @@
     return '<section class="usage-sec">' + head + '<p class="usage-foot">' + esc(avgText) + '</p>' + rows.join('') + '</section>';
   }
 
+  function setUsageBar(ratio, blocked) {
+    var mini = $('usageMini');
+    var fill = $('usageMiniFill');
+    if (!mini || !fill) return;
+    var pct = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)));
+    fill.style.width = pct + '%';
+    mini.classList.toggle('warn', !blocked && pct >= 80);
+    mini.classList.toggle('danger', Boolean(blocked));
+  }
+
   function renderUsage() {
-    var line = $('usageLine');
+    var amount = $('usageAmount');
     var body = $('usageBody');
+    if (!amount || !body) return;
     var data = state.usage;
+
     if (!data) {
-      line.textContent = state.usageLoading ? '불러오는 중…' : '불러오지 못했어요';
+      // 로그인 전·네트워크 실패·집계 전: 위젯은 그대로 두고 자리표시자만 보여 줍니다.
+      amount.classList.add('is-placeholder');
+      amount.textContent = state.usageLoading ? '불러오는 중…' : '사용량을 불러오지 못했어요';
+      setUsageBar(0, false);
+      body.innerHTML = '<p class="empty">' + (state.usageLoading
+        ? '사용량을 불러오는 중이에요.'
+        : '지금은 사용량을 볼 수 없어요. 잠시 뒤 이 줄을 눌러 다시 확인해 주세요.') + '</p>';
       return;
     }
+
     var month = data.month && data.month.total;
+    var budget = data.budget || {};
+    setUsageBar(budget.ratio, budget.blocked);
+
+    amount.classList.remove('is-placeholder');
     if (!month || !month.calls) {
-      line.textContent = '이번 달 집계된 사용량 없음';
+      amount.textContent = '집계된 사용량 없음';
+      amount.classList.add('is-placeholder');
     } else if (month.cost_usd === null || month.cost_usd === undefined) {
-      line.textContent = '이번 달 ' + fmtNum(month.total_tokens) + ' 토큰 · 단가 미설정';
+      amount.textContent = fmtNum(month.total_tokens) + ' 토큰 · 단가 미설정';
     } else {
-      line.textContent = '이번 달 예상 ' + fmtUsd(month.cost_usd) +
+      amount.textContent = fmtUsd(month.cost_usd) +
         (month.cost_krw !== null && month.cost_krw !== undefined ? ' · ' + fmtKrw(month.cost_krw) : '');
     }
     body.innerHTML =
@@ -1025,7 +1049,10 @@
       if (document.hidden) return;
       if (state.demo || !state.session) return;
       if (state.tab === 'order') refreshOrder().catch(function () {});
-      else refreshFeed().catch(function () {});
+      else {
+        refreshFeed().catch(function () {});
+        refreshUsage(false);
+      }
     });
   }
 
@@ -1038,9 +1065,24 @@
     if (savedTab === 'room' || savedTab === 'order') state.tab = savedTab;
   }
 
+  // ------------------------------------------------------------- 서비스워커
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    var secure = location.protocol === 'https:' ||
+      location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (!secure) return; // http(로컬 파일 서버 등)에서는 등록하지 않습니다.
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {
+        /* 등록이 실패해도 앱은 그대로 동작합니다. */
+      });
+    });
+  }
+
   function boot() {
     restorePrefs();
     bind();
+    registerServiceWorker();
     if (state.demo) {
       enterApp();
       return;

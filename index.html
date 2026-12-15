@@ -3,9 +3,20 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#111111" />
+  <meta name="theme-color" content="#141A2E" />
+  <meta name="color-scheme" content="light" />
+  <meta name="description" content="피클·메타 뮤즈·클로드·GPT가 한 방에서 회의하는 AI 비서실" />
   <title>AI 비서실 · 피클 + 메타 뮤즈</title>
+  <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png" />
+  <link rel="icon" href="icon-192.png" sizes="192x192" type="image/png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon-180.png" sizes="180x180" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="비서실" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="application-name" content="AI 비서실" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -87,8 +98,14 @@
       <section class="panel panel-room" id="panelRoom" role="tabpanel" aria-labelledby="tabRoom" hidden>
         <details class="usage" id="usagePanel">
           <summary>
-            <span class="usage-title">📊 API 사용량</span>
-            <span class="usage-line" id="usageLine">불러오는 중…</span>
+            <span class="usage-head">
+              <span class="usage-title">이번 달</span>
+              <span class="usage-amount" id="usageAmount">불러오는 중…</span>
+            </span>
+            <span class="usage-mini" id="usageMini" aria-hidden="true">
+              <i id="usageMiniFill"></i>
+            </span>
+            <span class="usage-chev" aria-hidden="true">›</span>
           </summary>
           <div class="usage-body" id="usageBody">
             <p class="empty">사용량을 불러오는 중이에요.</p>

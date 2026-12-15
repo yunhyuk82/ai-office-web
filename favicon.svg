@@ -1,5 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AI 비서실">
-  <rect width="64" height="64" rx="16" fill="#111114"/>
-  <rect x="14" y="14" width="14" height="14" rx="4" fill="#FEE500"/>
-  <rect x="36" y="36" width="14" height="14" rx="4" fill="#D8F3E6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AI 비서실">
+  <rect width="512" height="512" rx="115" fill="#141A2E"/>
+  <rect x="77" y="110" width="358" height="213" rx="72" fill="#FFFFFF"/>
+  <polygon points="146.8,283.4 224.8,283.4 165.6,390.3" fill="#FFFFFF"/>
+  <g fill="#141A2E">
+    <circle cx="206" cy="166.5" r="32"/>
+    <circle cx="306" cy="166.5" r="32"/>
+    <circle cx="206" cy="266.6" r="32"/>
+    <circle cx="306" cy="266.6" r="32"/>
+  </g>
 </svg>
