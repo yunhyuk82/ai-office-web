@@ -552,3 +552,303 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .avatar.system { background: #f3e3a8; color: #6c5a14; }
 .bubble.system { background: #fff4cf; color: #5a4a0e; border-bottom-left-radius: 5px; border: 1px solid #ecd98a; }
 .tag.system { background: #f3e3a8; color: #6c5a14; }
+
+/* ==========================================================================
+   리퀴드 글래스 표면 (2026-12-15)
+   --------------------------------------------------------------------------
+   범위: 표면류만 — 상단바 · 탭 · 역할 줄 · 사용량 위젯 · 지시 카드 · 입력창 ·
+        모드/칩/필·보조 버튼 · 게이트 카드 · 데모 배너 · 토스트
+   지키는 것
+    - 채팅 말풍선 색·대비는 그대로(가독성). 말풍선에는 블러를 걸지 않습니다.
+    - 레이아웃 값(height·padding·font-size·line-height) 불변:
+      역할 줄 23px, 사용량 접힘 70px, 채팅영역·컴포저 높이 그대로.
+      그래서 '새 테두리'는 넣지 않고 이미 있는 1px 테두리의 색만 바꿉니다.
+      (상단바는 border가 없으므로 inset 그림자로 1px 광택선만 얹습니다.)
+    - backdrop-filter 미지원 브라우저: 이 절 밖의 기존 불투명 표면 + 아래 광택·
+      그림자만 적용되어 지금과 같은 느낌으로 보입니다.
+    - prefers-reduced-motion: 애니메이션·전환을 끕니다(파일 끝).
+   이 빌드에는 모달과 PWA 설치 배너가 없습니다(배너는 데모 안내 띠, 겹침은 토스트뿐).
+   나중에 모달·설치 배너를 넣는다면 .usage와 같은 규칙(반투명 white .40 + blur 18px +
+   흰 테두리 + inset 광택선)을 쓰면 같은 재질로 이어집니다.
+   ========================================================================== */
+
+/* ---- 뒤 배경: 고정 레이어 한 장(오로라) ----------------------------------
+   유리가 비출 대상입니다. position:fixed + 그라디언트만 써서 스크롤할 때 다시
+   칠하지 않습니다(모바일 스크롤 비용 0). 참가자 색을 아주 옅게 깔았습니다.
+   body 배경은 비워야 ::before(z-index:-1)가 body 배경에 가려지지 않습니다.
+   바탕색은 html이 계속 들고 있습니다. */
+body { background: transparent; }
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: #e8ecf2;
+  background-image:
+    /* 위쪽 색 띠 — 상단바·탭·역할 줄·사용량 위젯이 얹히는 자리 */
+    radial-gradient(120% 36% at 50% 12%, rgba(104, 146, 240, 0.52), transparent 100%),
+    radial-gradient(82% 32% at 2% 6%, rgba(74, 146, 246, 0.46), transparent 100%),
+    radial-gradient(82% 32% at 100% 2%, rgba(148, 108, 242, 0.48), transparent 100%),
+    /* 아래쪽 색 띠 — 컴포저가 얹히는 자리 */
+    radial-gradient(110% 30% at 34% 96%, rgba(66, 200, 164, 0.36), transparent 100%),
+    radial-gradient(70% 24% at 92% 86%, rgba(120, 190, 244, 0.26), transparent 100%),
+    radial-gradient(70% 24% at -6% 80%, rgba(255, 186, 130, 0.24), transparent 100%),
+    /* 유리에 번지는 빛망울(bokeh) */
+    radial-gradient(22% 10% at 18% 22%, rgba(150, 214, 255, 0.42), transparent 100%),
+    radial-gradient(18% 8% at 76% 15%, rgba(198, 162, 255, 0.42), transparent 100%),
+    radial-gradient(20% 9% at 44% 30%, rgba(140, 240, 214, 0.34), transparent 100%),
+    radial-gradient(18% 8% at 96% 36%, rgba(150, 172, 255, 0.30), transparent 100%),
+    radial-gradient(22% 10% at 10% 88%, rgba(255, 200, 148, 0.30), transparent 100%),
+    /* 가운데(대화 영역)는 차분하게 */
+    linear-gradient(180deg,
+      rgba(255, 255, 255, 0.00) 4%,
+      rgba(253, 253, 254, 0.40) 40%,
+      rgba(251, 251, 249, 0.52) 66%,
+      rgba(255, 255, 255, 0.02) 100%),
+    linear-gradient(180deg, #f0f5fc 0%, #eaeaee 58%, #f2f1ec 100%);
+}
+
+/* 앱 껍데기는 불투명 크림색 대신 얇은 유리막으로 — 뒤 오로라가 은은히 비칩니다. */
+.shell {
+  background-color: transparent;
+  background-image: linear-gradient(180deg,
+    rgba(252, 252, 254, 0.30) 0%,
+    rgba(250, 250, 250, 0.22) 44%,
+    rgba(247, 245, 240, 0.30) 100%);
+}
+
+/* ---- 광택선·곡률·그림자 (블러 지원과 무관하게 공통) --------------------- */
+
+/* 상단바: 테두리를 새로 넣으면 1px만큼 높이가 늘어나므로 inset 그림자로 광택선만. */
+.topbar {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.20);
+}
+.brand-dot {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+.tabs { border-bottom-color: rgba(20, 26, 46, 0.08); }
+.tab { border-radius: 14px; }
+.tab.is-active {
+  border-radius: 14px;
+  border-color: rgba(20, 26, 46, 0.08);
+  background-image: radial-gradient(120% 160% at 0% 0%, rgba(255, 255, 255, 0.75), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.06) 62%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 1px 2px rgba(20, 26, 46, 0.07),
+    0 10px 20px -14px rgba(20, 26, 46, 0.55);
+}
+
+.roles { border-bottom-color: rgba(20, 26, 46, 0.07); }
+
+/* 사용량 위젯 · 지시 카드 · 게이트 카드: 같은 유리판 */
+.usage,
+.card,
+.gate-card {
+  background-image: radial-gradient(110% 140% at 0% 0%, rgba(255, 255, 255, 0.55), transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.10) 58%, rgba(255, 255, 255, 0.30) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(20, 26, 46, 0.04),
+    0 1px 2px rgba(20, 26, 46, 0.05),
+    0 2px 4px -2px rgba(20, 26, 46, 0.06),
+    0 14px 28px -18px rgba(20, 26, 46, 0.45);
+}
+.usage, .card { border-radius: 18px; }
+.gate-card { border-radius: 26px; }
+.usage { border-color: rgba(20, 26, 46, 0.09); }
+.card { border-color: rgba(20, 26, 46, 0.08); }
+
+/* 입력창: 눌러 넣는 유리 홈 */
+.input {
+  border-radius: 16px;
+  border-color: rgba(20, 26, 46, 0.09);
+  background-image: radial-gradient(120% 150% at 0% 0%, rgba(255, 255, 255, 0.6), transparent 60%),
+    linear-gradient(180deg,
+      rgba(255, 255, 255, 0.68) 0%,
+      rgba(255, 255, 255, 0.16) 70%,
+      rgba(255, 255, 255, 0.34) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(20, 26, 46, 0.04);
+}
+.input:focus {
+  border-color: rgba(120, 150, 220, 0.45);
+  box-shadow: 0 0 0 3px rgba(110, 150, 240, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+.input::placeholder { color: #9d9da8; }
+
+/* 버튼류: 유리 알약 */
+.chip, .pill, .mode, .arrange .ghost-btn {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.16));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.chip, .mode, .pill, .tab { transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease; }
+.chip.is-active, .mode.is-active {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 60%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 6px 14px -10px rgba(20, 26, 46, 0.7);
+}
+.pill.is-active {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.mode { border-radius: 13px; }
+
+.primary-btn {
+  border-radius: 14px;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 58%, rgba(120, 96, 0, 0.06));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 1px 2px rgba(120, 100, 0, 0.2),
+    0 10px 20px -14px rgba(160, 130, 0, 0.6);
+}
+.arrange .ghost-btn { border-radius: 999px; }
+
+/* 컴포저: 큰 블러 없이 얇은 유리 트레이(입력창만 블러) */
+.composer {
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(250, 250, 252, 0.42) 0%, rgba(247, 245, 240, 0.72) 100%);
+  border-top-color: rgba(255, 255, 255, 0.7);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+/* 사용량 위젯 내부 부속 */
+.usage-chip {
+  background-color: rgba(255, 255, 255, 0.66);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(20, 26, 46, 0.05);
+}
+.usage-body { border-top-color: rgba(20, 26, 46, 0.06); }
+.usage-mini, .usage-bar { background-color: rgba(20, 26, 46, 0.09); }
+
+.demo-banner {
+  border-bottom-color: rgba(190, 165, 60, 0.35);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0));
+}
+
+.toast {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 30px rgba(0, 0, 0, 0.24);
+}
+
+.gate-note { background-color: rgba(255, 255, 255, 0.55); }
+
+/* 반투명 유리 위에서는 기존 회색 보조 글자가 조금 더 흐려 보여 한 단계 진하게. */
+.usage-title,
+.usage-foot { color: #74747e; }
+
+/* 대화 영역 안의 작은 알약들도 같은 재질감으로(블러 없이 색만) */
+.day-divider > span,
+.turn-badge,
+.arranged-note {
+  background-color: rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(20, 26, 46, 0.05);
+}
+.avatar {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 1px 2px rgba(20, 26, 46, 0.06);
+}
+.card-a {
+  background-color: rgba(255, 255, 255, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+/* ---- 반투명 + 배경 흐림 (지원하는 브라우저만) ----------------------------
+   표면만 반투명해집니다. 뒤 오로라가 색으로 비치고, 그 위를 blur가 부드럽게
+   눌러 줍니다. 블러 레이어는 화면당 6개 안팎으로 제한합니다(스크롤 영역 안의
+   말풍선·구분선에는 없음). 작은 버튼(칩·필·모드)은 이미 유리 위에 있어
+   이중 블러를 피하려고 블러를 걸지 않습니다 — 비용 대비 차이가 없습니다. */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .topbar {
+    /* 0.80: 뒤 오로라가 은은히 비치면서도 흰 글자가 AA(4.5:1)를 넘게 유지되는 선.
+       사선 광택은 흰 글자 대비를 5:1 근처까지 떨어뜨려서 넣지 않았습니다. */
+    background-color: rgba(20, 26, 46, 0.80);
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.06) 100%);
+    -webkit-backdrop-filter: saturate(170%) blur(20px);
+    backdrop-filter: saturate(170%) blur(20px);
+  }
+
+  .tabs {
+    background-color: rgba(255, 255, 255, 0.38);
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.06));
+    -webkit-backdrop-filter: saturate(165%) blur(16px);
+    backdrop-filter: saturate(165%) blur(16px);
+  }
+  .tab.is-active {
+    background-color: rgba(255, 255, 255, 0.66);
+    border-color: rgba(255, 255, 255, 0.9);
+  }
+
+  .roles {
+    background-color: rgba(255, 255, 255, 0.38);
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0));
+    -webkit-backdrop-filter: saturate(160%) blur(14px);
+    backdrop-filter: saturate(160%) blur(14px);
+  }
+
+  .usage,
+  .gate-card {
+    background-color: rgba(255, 255, 255, 0.40);
+    border-color: rgba(255, 255, 255, 0.9);
+    -webkit-backdrop-filter: saturate(210%) blur(18px);
+    backdrop-filter: saturate(210%) blur(18px);
+  }
+
+  /* 지시 카드는 스크롤 목록에 수십 장이 쌓입니다. 카드마다 backdrop-filter를 걸면
+     스크롤 프레임이 눈에 띄게 떨어져서(1440px에서 60→48fps), 카드만 블러를 빼고
+     반투명 색·광택선·테두리로 같은 재질감을 냅니다. 뒤가 매끈한 그라디언트라
+     블러 유무의 시각 차이는 거의 없습니다. */
+  .card {
+    background-color: rgba(255, 255, 255, 0.52);
+    border-color: rgba(255, 255, 255, 0.85);
+  }
+
+  .input {
+    background-color: rgba(255, 255, 255, 0.46);
+    border-color: rgba(255, 255, 255, 0.9);
+    -webkit-backdrop-filter: saturate(165%) blur(14px);
+    backdrop-filter: saturate(165%) blur(14px);
+  }
+  .input:focus { border-color: rgba(255, 255, 255, 0.95); }
+
+  .chip, .pill, .mode, .arrange .ghost-btn { background-color: rgba(255, 255, 255, 0.52); }
+  .usage-chip { background-color: rgba(255, 255, 255, 0.62); }
+
+  .demo-banner {
+    background-color: rgba(255, 234, 158, 0.72);
+    -webkit-backdrop-filter: saturate(160%) blur(14px);
+    backdrop-filter: saturate(160%) blur(14px);
+  }
+
+  .toast {
+    background-color: rgba(30, 30, 38, 0.72);
+    -webkit-backdrop-filter: saturate(160%) blur(16px);
+    backdrop-filter: saturate(160%) blur(16px);
+  }
+}
+
+/* 데스크톱: 껍데기(720px)가 오로라와 만나는 경계를 유리판처럼 다듬습니다. */
+@media (min-width: 560px) {
+  .shell {
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.5),
+      0 30px 70px -50px rgba(20, 26, 46, 0.45);
+  }
+}
+
+/* ---- 모션 최소화 설정을 존중 -------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- 대비를 더 원하는 사용자(고대비)에게는 유리를 덜 비치게 -------------- */
+@media (prefers-contrast: more) {
+  .usage, .card, .gate-card { background-color: rgba(255, 255, 255, 0.92); }
+  .input, .tabs, .roles { background-color: rgba(255, 255, 255, 0.9); }
+  .topbar { background-color: #141a2e; }
+}
