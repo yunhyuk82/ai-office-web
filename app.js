@@ -434,6 +434,7 @@
     if (!silent && state.tab === 'room' && !state.demo) refreshFeed().catch(function () {});
     if (!isOrder && !state.demo) refreshUsage(false);
     if (!isOrder) scrollToBottom();
+    autoGrow($(isOrder ? 'orderInput' : 'roomInput'));
   }
 
   function applyMode() {
@@ -966,6 +967,7 @@
       .then(function (data) {
         state.order.set(data.item.id, data.item);
         $('orderInput').value = '';
+        autoGrow($('orderInput'));
         renderOrder();
         updateOrderStatus();
         if (data.blocked) {
@@ -1006,6 +1008,7 @@
       .then(function (data) {
         state.feed.set(data.item.id, data.item);
         $('roomInput').value = '';
+        autoGrow($('roomInput'));
         renderFeed();
         updateRoomStatus();
         if (data.blocked) {
@@ -1155,6 +1158,51 @@
     state.lastSyncAt = Date.now();
   }
 
+  // -------------------------------------------------- 입력창 높이 자동 늘림
+
+  // 기본 줄 수는 CSS(min-height, --input-lines)가 정합니다. 여기서는 내용에 맞춰
+  // 최대 7줄(또는 화면 높이의 30%)까지만 늘리고, 그보다 길면 입력창 안에서 스크롤합니다.
+  var AUTO_MAX_LINES = 7;
+
+  function autoGrow(el) {
+    if (!el || !el.offsetParent) return; // 숨은 탭에서는 높이를 재지 않습니다
+    var cs = window.getComputedStyle(el);
+    var line = parseFloat(cs.lineHeight);
+    if (!line) line = parseFloat(cs.fontSize) * 1.45;
+    var pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    var border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    var min = parseFloat(cs.minHeight) || 0;
+    var viewH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    var max = Math.min(Math.round(line * AUTO_MAX_LINES + pad + border), Math.round(viewH * 0.3));
+    if (max < min || isNaN(max)) max = min;
+
+    // 내용 높이를 재는 동안 min-height가 높이를 붙잡지 않게 잠시 풀어 둡니다.
+    var keepMin = el.style.minHeight;
+    el.style.minHeight = '0px';
+    el.style.height = '0px';
+    var need = el.scrollHeight + border;
+    el.style.minHeight = keepMin;
+
+    var height = Math.max(min, Math.min(need, max));
+    height = fitComposer(el, height, min);
+    el.style.height = height + 'px';
+    el.style.overflowY = need > height + 0.5 ? 'auto' : 'hidden';
+  }
+
+  // 채팅방 패널은 스크롤되지 않아서(overflow hidden) 입력창이 커진 만큼 컴포저가
+  // 화면 밖으로 밀립니다. 컴포저 아래끝이 패널·화면을 넘지 않게 높이를 줄입니다.
+  function fitComposer(el, height, min) {
+    if (!el.closest) return height;
+    var composer = el.closest('.composer');
+    var panel = el.closest('.panel');
+    if (!composer || !panel) return height;
+    el.style.height = height + 'px';
+    var limit = Math.min(panel.getBoundingClientRect().bottom, window.innerHeight) - 2;
+    var over = composer.getBoundingClientRect().bottom - limit;
+    if (over <= 0.5) return height;
+    return Math.max(min, height - over);
+  }
+
   // ------------------------------------------------------------- 이벤트
 
   function bind() {
@@ -1207,6 +1255,23 @@
 
     $('orderSend').addEventListener('click', sendOrder);
     $('roomSend').addEventListener('click', sendRoom);
+
+    ['orderInput', 'roomInput'].forEach(function (id) {
+      var el = $(id);
+      el.addEventListener('input', function () { autoGrow(el); });
+      autoGrow(el);
+    });
+    window.addEventListener('resize', function () {
+      autoGrow($('orderInput'));
+      autoGrow($('roomInput'));
+    });
+    if (window.visualViewport) {
+      // 모바일 키보드가 올라오면 화면 높이가 줄어듭니다. 그때도 컴포저가 가려지지 않게 다시 맞춥니다.
+      window.visualViewport.addEventListener('resize', function () {
+        autoGrow($('roomInput'));
+        autoGrow($('orderInput'));
+      });
+    }
 
     $('orderInput').addEventListener('keydown', function (event) {
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') sendOrder();

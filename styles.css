@@ -337,7 +337,22 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .turn-row[hidden] { display: none; }
 
 .composer-input { display: flex; gap: 8px; align-items: flex-end; }
-.composer-input .input { flex: 1; min-height: 46px; }
+
+/* 글씨창 높이: 기본 4줄, 입력하면 최대 7줄(화면 높이 30%)까지 늘고 그 뒤는 안에서 스크롤.
+   세로가 짧은 화면(≤700px)은 기본 3줄로 낮춰 채팅영역을 지킵니다. app.js의 autoGrow가
+   실제 내용 높이에 맞춰 다시 맞춥니다(resize·줄 수는 여기 값이 기준). */
+.composer-input .input,
+#orderInput {
+  min-height: calc(var(--input-lines, 4) * 1.45em + 26px);
+  max-height: min(calc(7 * 1.45em + 26px), 30vh);
+  overflow-y: auto;
+  resize: none;
+}
+.composer-input .input { flex: 1 1 auto; }
+@media (max-height: 700px) {
+  .composer-input .input,
+  #orderInput { --input-lines: 3; }
+}
 .send-btn { flex: none; padding: 11px 14px; }
 
 .arrange { display: flex; gap: 6px; flex: none; }
