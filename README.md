@@ -163,6 +163,16 @@ python3 -m http.server 8000
 - 새로고침 후에도 탭·턴 선택 유지(sessionStorage)
 - 콘솔 오류 없음
 
+PWA·사용량 위젯(2026-12-15, 라이브 `https://yunhyuk82.github.io/ai-office-web/`):
+
+- `manifest.webmanifest`·아이콘 4종·`sw.js` 모두 200, 아이콘 실제 크기 192/512/512/180 확인
+- Chrome 설치성 검사(CDP `Page.getInstallabilityErrors`) 오류 0건, 매니페스트 파싱 오류 0건
+- 서비스워커 등록·활성화(scope `/ai-office-web/`)와 페이지 제어 확인, 오프라인 재실행에서도 앱 셸이 뜸
+- 사용량 위젯: 390×844에서 접힘 46px·채팅영역 325px, 펼침 219px·채팅영역 152px(최소 110px 유지),
+  컴포저 하단 818px로 잘리지 않음. 1440×900은 컴포저 하단 884px, 320px은 가로 스크롤 없음
+- 데이터가 없을 때(`사용량을 불러오지 못했어요`)와 `?demo=1` 예시 값 모두 레이아웃이 깨지지 않음
+- 헤드리스 크롬에서는 설치 배너(`beforeinstallprompt`)가 뜨지 않아, 배너 노출 자체는 확인하지 못했습니다
+
 ## 9. 보안 메모
 
 - 세션 토큰은 `sessionStorage`에만. 401이면 즉시 삭제 후 로그인 화면.
