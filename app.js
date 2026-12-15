@@ -112,6 +112,105 @@
     return source === 'pickle' ? '피' : '뮤';
   }
 
+  // ------------------------------------------------------- 참가자 역할 줄
+  // 누가 무슨 역할인지는 고정 문구, 누가 참가하는지는 서버 `/api/config`의
+  // `debate_participants`가 정합니다(턴 번호는 표시하지 않습니다).
+  // 구성이 4명이 아니게 바뀌어도 그 구성대로 줄이 다시 그려집니다.
+  var ROLE_TEXT = {
+    'agent-room': { full: '발제·구조화', mid: '발제', compact: '발제' },
+    'pickle': { full: '자료조사·확인·실행', mid: '자료조사·실행', compact: '조사·실행' },
+    'claude': { full: '검증·반박', mid: '검증', compact: '검증' },
+    'gpt': { full: '비교·요약', mid: '요약', compact: '요약' },
+  };
+  // 데모(?demo=1)는 서버 없이 계산합니다.
+  var DEMO_CONFIG = {
+    debate_participants: ['agent-room', 'pickle', 'claude', 'gpt'],
+    debate_rounds: 2,
+    debate_turns: 9,
+  };
+
+  // '뮤즈' '피클'처럼 짧게 — 이름 규칙은 speakerOf 하나만 씁니다.
+  function shortSpeakerOf(source) {
+    return speakerOf(source).replace(/^메타\s+/, '').replace(/AI$/, '');
+  }
+
+  function roleSpans(key) {
+    var role = ROLE_TEXT[key];
+    if (!role) return '';
+    return ' <span class="role-text role-full">' + esc(role.full) + '</span>' +
+      '<span class="role-text role-mid">' + esc(role.mid) + '</span>' +
+      '<span class="role-text role-compact">' + esc(role.compact) + '</span>';
+  }
+
+  function participantsOf(config) {
+    var parts = config && config.debate_participants;
+    if (!Array.isArray(parts)) return [];
+    var seen = {};
+    return parts.filter(function (key) {
+      if (typeof key !== 'string' || !key || seen[key]) return false;
+      if (key === 'system' || key === 'web') return false;
+      seen[key] = true;
+      return true;
+    });
+  }
+
+  function rolesHtml(parts) {
+    return parts.map(function (key) {
+      return '<span class="role">' +
+        '<i class="role-dot ' + esc(speakerClass(key)) + '" aria-hidden="true"></i>' +
+        '<span class="role-name">' + esc(shortSpeakerOf(key)) + '</span>' +
+        // 역할 문구가 정의되지 않은 새 참가자는 이름만 보여 줍니다(역할을 지어내지 않음).
+        roleSpans(key) +
+        '</span>';
+    }).join('');
+  }
+
+  function rolesPlain(parts) {
+    return parts.map(function (key) {
+      var role = ROLE_TEXT[key];
+      return shortSpeakerOf(key) + (role ? ' ' + role.mid : '');
+    }).join(' · ');
+  }
+
+  // 넘칠 때만 더 짧은 문구로 내려갑니다(가로 스크롤은 만들지 않음).
+  function fitRoles() {
+    var bar = $('rolesBar');
+    if (!bar || bar.hidden) return;
+    bar.classList.remove('is-tight');
+    if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('is-tight');
+  }
+
+  function setRoles(config) {
+    var bar = $('rolesBar');
+    if (!bar) return;
+    var parts = participantsOf(config);
+    if (!parts.length) {
+      // 구성을 못 받으면 자리표시자 없이 조용히 숨깁니다.
+      bar.hidden = true;
+      bar.innerHTML = '';
+      bar.removeAttribute('aria-label');
+      return;
+    }
+    bar.innerHTML = rolesHtml(parts);
+    bar.setAttribute('aria-label', '참가자 역할 — ' + rolesPlain(parts));
+    bar.hidden = false;
+    fitRoles();
+  }
+
+  function loadRoles() {
+    if (state.demo) {
+      setRoles(DEMO_CONFIG);
+      return Promise.resolve();
+    }
+    return fetch(baseUrl() + '/api/config', {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    })
+      .then(function (res) { return res && res.ok ? res.json() : null; })
+      .then(function (data) { setRoles(data); })
+      .catch(function () { setRoles(null); });
+  }
+
   // '회의 3/10'. 서버가 요약 턴(kind=summary)으로 표시한 항목에는 '· 요약'을 덧붙입니다.
   function turnLabel(item) {
     var label = '회의 ' + Number(item.turn_index || 1) + '/' + Number(item.max_turns || 1);
@@ -291,6 +390,7 @@
     applyMode();
     applyTarget();
     setTab(state.tab, true);
+    loadRoles();
     if (state.demo) {
       seedDemo();
       renderOrder();
@@ -1264,6 +1364,7 @@
     window.addEventListener('resize', function () {
       autoGrow($('orderInput'));
       autoGrow($('roomInput'));
+      fitRoles();
     });
     if (window.visualViewport) {
       // 모바일 키보드가 올라오면 화면 높이가 줄어듭니다. 그때도 컴포저가 가려지지 않게 다시 맞춥니다.

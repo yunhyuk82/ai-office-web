@@ -392,6 +392,57 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
   .panel-room { padding: 14px 16px 16px; }
 }
 
+/* ---- 참가자 역할 줄 (사용량 위젯 바로 위 · 두 탭 공통) ----
+   한 줄 23px. 넘치면 아래 미디어쿼리·is-tight에서 문구·간격만 줄입니다(가로 스크롤 없음). */
+.roles {
+  flex: none;
+  display: flex; align-items: center; justify-content: center;
+  height: 23px; min-height: 20px; max-height: 26px;
+  padding: 0 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  font-size: 11px; line-height: 1;
+  color: var(--ink-soft);
+  white-space: nowrap; overflow: hidden;
+}
+.role { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+.role + .role::before { content: '·'; color: #c9c4b6; margin: 0 6px; }
+.role-dot { width: 5px; height: 5px; border-radius: 50%; flex: none; background: #b9b3a3; }
+.role-dot.muse { background: #9b83e0; }
+.role-dot.pickle { background: #3fae86; }
+.role-dot.claude { background: #dd8a52; }
+.role-dot.gpt { background: #5b96cc; }
+.role-name { font-weight: 700; color: var(--ink); }
+.role-text { display: none; color: var(--ink-faint); }
+.role-mid { display: inline; }
+
+@media (min-width: 560px) {
+  .roles { font-size: 11.5px; }
+  .role-mid { display: none; }
+  .role-full { display: inline; }
+}
+@media (max-width: 360px) {
+  .roles { font-size: 10px; padding: 0 8px; }
+  .role { gap: 2px; }
+  .role-mid { display: none; }
+  .role-compact { display: inline; }
+  .role + .role::before { content: ''; margin: 0 0 0 7px; }
+}
+/* 아직도 넘치면(글꼴이 큰 기기 등) 가장 짧은 문구로 한 번 더 줄입니다. */
+.roles.is-tight { font-size: 9.5px; padding: 0 6px; }
+.roles.is-tight .role { gap: 2px; }
+.roles.is-tight .role-full,
+.roles.is-tight .role-mid { display: none; }
+.roles.is-tight .role-compact { display: inline; }
+.roles.is-tight .role + .role::before { content: ''; margin: 0 0 0 5px; }
+
+/* 세로가 낮은 화면(320×640 등)에서 역할 줄이 가져간 높이를 다른 간격에서 돌려줍니다.
+   내용은 그대로 두고 여백만 줄입니다. */
+@media (max-height: 700px) {
+  .panel-room { padding-top: 6px; row-gap: 6px; }
+  .composer { gap: 4px; }
+}
+
 /* ---- API 사용량 위젯 (항상 보이는 한 줄 + 펼침 상세) ---- */
 .usage {
   background: #fff; border: 1px solid var(--line, #e6e3d8); border-radius: 12px;
