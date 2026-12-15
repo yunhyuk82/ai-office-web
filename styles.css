@@ -355,13 +355,27 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 }
 .usage > summary {
   flex: none;
-  display: flex; align-items: center; gap: 10px; cursor: pointer;
-  min-height: 44px; padding: 0 11px 0 12px; list-style: none;
+  display: flex; flex-direction: column; align-items: stretch; gap: 0; cursor: pointer;
+  padding: 0 11px 0 12px; list-style: none;
   font-weight: 700; color: var(--ink, #2b2a26);
   -webkit-tap-highlight-color: transparent;
 }
 .usage > summary::-webkit-details-marker { display: none; }
 .usage > summary:focus-visible { outline: 2px solid #8f8a7a; outline-offset: -2px; border-radius: 11px; }
+.usage-top { display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 0; }
+
+/* 참가자별 토큰 칩 줄 — 접힌 상태에서도 항상 보입니다(줄바꿈·가로스크롤 없음). */
+.usage-chips {
+  display: flex; align-items: center; flex-wrap: nowrap; gap: 5px;
+  padding: 0 0 2px; min-width: 0; overflow: hidden; white-space: nowrap;
+  font-size: 10.5px; line-height: 1;
+}
+.usage-chip {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 5px 7px; border-radius: 999px; line-height: 1.2;
+  background: #f4f2ea; color: #6f6d63; font-weight: 600;
+  font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+}
 .usage-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1 1 auto; }
 .usage-title { white-space: nowrap; font-size: 11px; font-weight: 700; color: var(--ink-faint, #8b8b96); letter-spacing: .01em; }
 .usage-amount {
@@ -411,6 +425,21 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .usage-meeting .topic { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usage-meeting .cost { flex: none; font-variant-numeric: tabular-nums; }
 .usage-foot { color: var(--ink-faint, #888); font-size: 11px; margin: 0; line-height: 1.45; }
+
+/* 좁은 화면: 칩을 줄바꿈·가로스크롤 없이 축약(폰트·간격 축소) */
+@media (max-width: 400px) {
+  .usage-chips { font-size: 10px; gap: 4px; }
+  .usage-chip { padding: 5px 6px; }
+}
+@media (max-width: 350px) {
+  .usage-chips { font-size: 9.5px; gap: 3px; }
+  .usage-chip { padding: 5px 5px; }
+}
+/* 세로가 아주 낮은 화면(예: 320×640)에서 펼치면 칩 줄이 상세 자리를 다 먹습니다.
+   이때만 펼침 상태에서 칩 줄을 잠시 감춥니다(상세에 같은 참가자별 토큰이 있어요). 접힘에서는 항상 보입니다. */
+@media (max-height: 700px) {
+  .usage[open] .usage-chips { display: none; }
+}
 
 /* 알림(시스템) 말풍선 */
 .avatar.system { background: #f3e3a8; color: #6c5a14; }

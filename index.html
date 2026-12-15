@@ -98,14 +98,17 @@
       <section class="panel panel-room" id="panelRoom" role="tabpanel" aria-labelledby="tabRoom" hidden>
         <details class="usage" id="usagePanel">
           <summary>
-            <span class="usage-head">
-              <span class="usage-title">이번 달</span>
-              <span class="usage-amount" id="usageAmount">불러오는 중…</span>
+            <span class="usage-top">
+              <span class="usage-head">
+                <span class="usage-title">이번 달</span>
+                <span class="usage-amount" id="usageAmount">불러오는 중…</span>
+              </span>
+              <span class="usage-mini" id="usageMini" aria-hidden="true">
+                <i id="usageMiniFill"></i>
+              </span>
+              <span class="usage-chev" aria-hidden="true">›</span>
             </span>
-            <span class="usage-mini" id="usageMini" aria-hidden="true">
-              <i id="usageMiniFill"></i>
-            </span>
-            <span class="usage-chev" aria-hidden="true">›</span>
+            <span class="usage-chips" id="usageChips" hidden></span>
           </summary>
           <div class="usage-body" id="usageBody">
             <p class="empty">사용량을 불러오는 중이에요.</p>

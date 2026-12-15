@@ -646,6 +646,75 @@
     return '₩' + Number(value).toLocaleString('ko-KR');
   }
 
+  // 토큰 축약: 980 · 9.8k · 118k · 1.2M
+  function fmtTok(value) {
+    var n = Number(value || 0);
+    if (!n) return '0';
+    if (n < 1000) return String(n);
+    if (n < 1000000) {
+      var k = n / 1000;
+      if (k >= 999.5) return '1M'; // 999,600처럼 반올림해 1000k가 되는 값
+      return (k < 10 ? String(Math.round(k * 10) / 10) : String(Math.round(k))) + 'k';
+    }
+    var m = n / 1000000;
+    return (m < 10 ? String(Math.round(m * 10) / 10) : String(Math.round(m))) + 'M';
+  }
+
+  // 칩 줄 참가자 순서와 짧은 이름(메타 뮤즈 → 피클 → 클로드 → GPT)
+  var CHIP_ORDER = [
+    { key: 'agent-room', name: '뮤즈' },
+    { key: 'pickle', name: '피클' },
+    { key: 'claude', name: '클로드' },
+    { key: 'gpt', name: 'GPT' },
+  ];
+
+  // 접힌 위젯에서도 보이는 참가자별 토큰 칩(이번 달). 값이 없으면 '미집계'.
+  function chipsHtml(period) {
+    var list = (period && period.participants) || [];
+    var seen = {};
+    var chips = CHIP_ORDER.map(function (slot) {
+      var entry = null;
+      list.forEach(function (p) { if (p && p.participant === slot.key && !seen[p.participant]) { entry = p; seen[p.participant] = true; } });
+      return { name: slot.name, entry: entry };
+    });
+    // 서버가 보낸 다른 참가자도 뒤에 붙여 정보를 숨기지 않습니다.
+    list.forEach(function (p) {
+      if (p && p.participant && !seen[p.participant]) {
+        seen[p.participant] = true;
+        chips.push({ name: p.label || p.participant, entry: p });
+      }
+    });
+
+    var reported = 0;
+    var html = chips.map(function (chip) {
+      var entry = chip.entry;
+      var tokens = '';
+      if (entry && entry.calls) {
+        var total = (entry.total_tokens !== null && entry.total_tokens !== undefined)
+          ? Number(entry.total_tokens)
+          : Number(entry.input_tokens || 0) + Number(entry.output_tokens || 0);
+        tokens = fmtTok(total);
+        reported += 1;
+      }
+      return '<span class="usage-chip">' + esc(chip.name) + ' ' + esc(tokens || '미집계') + '</span>';
+    }).join('');
+
+    // 집계된 참가자가 하나도 없으면(로딩·401·집계 전) 칩 줄 자체를 숨깁니다.
+    return reported ? html : '';
+  }
+
+  function setUsageChips(html) {
+    var box = $('usageChips');
+    if (!box) return;
+    if (!html) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = html;
+    box.hidden = false;
+  }
+
   // '예상 $0.0123 · ₩17' / 보고 없음 '미집계' / 단가 없음 '단가 없음'
   function costText(entry) {
     if (!entry || !entry.calls) return '<span class="muted">미집계</span>';
@@ -738,6 +807,7 @@
       amount.classList.add('is-placeholder');
       amount.textContent = state.usageLoading ? '불러오는 중…' : '사용량을 불러오지 못했어요';
       setUsageBar(0, false);
+      setUsageChips('');
       body.innerHTML = '<p class="empty">' + (state.usageLoading
         ? '사용량을 불러오는 중이에요.'
         : '지금은 사용량을 볼 수 없어요. 잠시 뒤 이 줄을 눌러 다시 확인해 주세요.') + '</p>';
@@ -764,6 +834,8 @@
       periodHtml('오늘', data.today || {}) +
       meetingsHtml(data) +
       '<p class="usage-foot">' + esc(data.note || '') + ' 예상 비용은 서버에 설정된 모델 단가로 계산한 값이라 실제 청구액과 다를 수 있어요.</p>';
+
+    setUsageChips(chipsHtml(data.month));
   }
 
   function refreshUsage(force) {
