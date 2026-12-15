@@ -204,6 +204,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 }
 .card-q { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
 .card-meta { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--ink-faint); flex-wrap: wrap; }
+.card-time { font-variant-numeric: tabular-nums; }
 .card-a {
   background: #f7f6f1; border-radius: 12px; padding: 10px 11px;
   font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -241,6 +242,20 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .avatar.gpt { background: var(--gpt); color: var(--gpt-ink); }
 .avatar.me { background: var(--me); color: #3a3000; }
 
+/* 보낸 시각 — 말풍선 바깥의 작은 회색 글자 */
+.msg-time {
+  flex: none; align-self: flex-end; padding-bottom: 3px;
+  font-size: 11px; line-height: 1.2; font-weight: 500; color: var(--ink-faint);
+  white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+}
+/* 시각이 붙는 '나' 말풍선은 그만큼 말풍선 최대 폭을 줄여 가로 넘칩을 막습니다. */
+.msg.me .msg-time { margin-right: 1px; }
+.msg.me .bubble-wrap { max-width: min(78%, calc(100% - 96px)); }
+.msg-head { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.msg.me .msg-head { justify-content: flex-end; }
+.msg-head .speaker { padding: 0; }
+.msg-head .turn-badge { align-self: center; }
+
 .bubble-wrap { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 78%; }
 .msg.me .bubble-wrap { align-items: flex-end; }
 .speaker { font-size: 11px; color: var(--ink-faint); padding: 0 3px; }
@@ -261,6 +276,26 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
   color: #6b6252; background: #f6f2e4; border-radius: 999px; padding: 2px 7px;
 }
 .msg.me .turn-badge { align-self: flex-end; }
+
+/* 날짜 구분선 — 가운데 정렬, 양쪽 가는 선 */
+.day-divider {
+  display: flex; align-items: center; gap: 8px; margin: 2px 0;
+  color: var(--ink-faint);
+}
+.day-divider::before, .day-divider::after {
+  content: ''; flex: 1 1 auto; height: 1px; background: var(--line); min-width: 10px;
+}
+.day-divider > span {
+  flex: none; padding: 3px 10px; border-radius: 999px;
+  background: #ece9e1; color: #6f6d63;
+  font-size: 11px; font-weight: 700; line-height: 1.35; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 중계문 줄 — 배지와 그 옆 시각 */
+.relay-row { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; }
+.relay-row .relay-badge { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 64px); }
+.relay-row .msg-time { align-self: center; padding-bottom: 0; }
 
 /* 2턴 이후 중계문: 노란 말풍선 대신 가운데 한 줄 배지 */
 .relay-badge {

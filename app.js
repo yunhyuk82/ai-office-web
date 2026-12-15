@@ -122,17 +122,79 @@
     return target === 'pickle' ? '피클AI' : '메타 뮤즈';
   }
 
-  function formatTime(iso) {
-    if (!iso) return '';
+  // ------------------------------------------------------- 시각·날짜(서울 고정)
+  // 서버는 UTC ISO로 보내고, 화면은 기기 시간대와 상관없이 항상 Asia/Seoul로 표시합니다.
+  // 한국은 1988년 이후 서머타임이 없어 UTC+9로 옮겨 UTC 게터를 읽으면 서울 벽시계가 됩니다
+  // (Intl 시간대 지원이 없는 브라우저에서도 같은 결과).
+  var SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
+  var WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+  // ISO → 서울 기준 연/월/일/시/분/요일. 값이 없거나 깨졌으면 null(표시 생략).
+  function seoulStamp(iso) {
+    if (!iso) return null;
     var date = new Date(iso);
-    if (isNaN(date.getTime())) return '';
-    try {
-      return date.toLocaleString('ko-KR', {
-        month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
-      });
-    } catch (err) {
-      return iso;
-    }
+    if (isNaN(date.getTime())) return null;
+    var s = new Date(date.getTime() + SEOUL_OFFSET_MS);
+    var y = s.getUTCFullYear();
+    var m = s.getUTCMonth() + 1;
+    var d = s.getUTCDate();
+    return {
+      key: y + '-' + pad2(m) + '-' + pad2(d),
+      y: y, m: m, d: d,
+      h: s.getUTCHours(),
+      mi: s.getUTCMinutes(),
+      w: s.getUTCDay(),
+    };
+  }
+
+  function dayOrdinal(stamp) {
+    return Math.round(Date.UTC(stamp.y, stamp.m - 1, stamp.d) / 86400000);
+  }
+
+  // '오후 3:12'
+  function clockText(stamp) {
+    var mer = stamp.h < 12 ? '오전' : '오후';
+    var hour = stamp.h % 12;
+    if (!hour) hour = 12;
+    return mer + ' ' + hour + ':' + pad2(stamp.mi);
+  }
+
+  function formatClock(iso) {
+    var stamp = seoulStamp(iso);
+    return stamp ? clockText(stamp) : '';
+  }
+
+  // '2026년 12월 15일 (화) 오후 3:12' — 마우스를 올렸을 때(title) 보여 주는 전체 표기
+  function formatTime(iso) {
+    var stamp = seoulStamp(iso);
+    if (!stamp) return '';
+    return stamp.y + '년 ' + stamp.m + '월 ' + stamp.d + '일 (' +
+      WEEKDAYS[stamp.w] + ') ' + clockText(stamp);
+  }
+
+  // 날짜 구분선 문구: '오늘 · 12월 15일 (화)' / '어제 · 12월 14일 (월)' / '12월 13일 (일)'
+  function dayLabel(stamp) {
+    var today = seoulStamp(new Date().toISOString());
+    var body = stamp.m + '월 ' + stamp.d + '일 (' + WEEKDAYS[stamp.w] + ')';
+    if (today && stamp.y !== today.y) body = stamp.y + '년 ' + body;
+    var diff = today ? dayOrdinal(today) - dayOrdinal(stamp) : -1;
+    if (diff === 0) return '오늘 · ' + body;
+    if (diff === 1) return '어제 · ' + body;
+    return body;
+  }
+
+  function dayDividerHtml(stamp) {
+    return '<div class="day-divider"><span>' + esc(dayLabel(stamp)) + '</span></div>';
+  }
+
+  // 말풍선 옆 작은 시각(없으면 아무것도 넣지 않습니다)
+  function msgTimeHtml(iso) {
+    var stamp = seoulStamp(iso);
+    if (!stamp) return '';
+    return '<span class="msg-time" title="' + esc(formatTime(iso)) + '">' +
+      esc(clockText(stamp)) + '</span>';
   }
 
   function timeAgo(iso) {
@@ -493,24 +555,26 @@
       return;
     }
 
-    thread.innerHTML = items.map(function (item) {
+    thread.innerHTML = datedHtml(items, function (item) {
       var who = speakerOf(item.source);
       var cls = speakerClass(item.source);
       var reply = item.reply
         ? '<div class="card-a">' + esc(item.reply) + '</div>'
         : '<div class="card-wait">답변을 기다리는 중…</div>';
+      var meta = ['<span class="tag ' + cls + '">' + esc(who) + '</span>'];
+      var stamp = seoulStamp(item.created_at);
+      if (stamp) {
+        meta.push('<span class="card-time" title="' + esc(formatTime(item.created_at)) + '">' + esc(clockText(stamp)) + '</span>');
+      }
+      if (item.acked) meta.push('<span>확인함</span>');
       return (
         '<article class="card" data-id="' + esc(item.id) + '">' +
-          '<div class="card-meta">' +
-            '<span class="tag ' + cls + '">' + esc(who) + '</span>' +
-            '<span>' + esc(formatTime(item.created_at)) + '</span>' +
-            (item.acked ? '<span>· 확인함</span>' : '') +
-          '</div>' +
+          '<div class="card-meta">' + meta.join('<span aria-hidden="true">·</span>') + '</div>' +
           '<div class="card-q">' + esc(topicOf(item)) + '</div>' +
           reply +
         '</article>'
       );
-    }).join('');
+    });
   }
 
   function updateOrderStatus(message) {
@@ -537,19 +601,27 @@
   function bubbleHtml(item) {
     var isMeeting = Number(item.max_turns || 1) >= 2;
     var turn = Number(item.turn_index || 1);
+    var sentTime = msgTimeHtml(item.created_at);
     var parts = [];
 
     if (isMeeting && turn >= 2) {
       parts.push(
-        '<div class="relay-badge">🤝 회의 ' + turn + '/' + esc(item.max_turns) +
-        ' · ' + esc(speakerOf(item.source)) + '에게 전달 중</div>'
+        '<div class="relay-row">' +
+          '<div class="relay-badge">🤝 회의 ' + turn + '/' + esc(item.max_turns) +
+          ' · ' + esc(speakerOf(item.source)) + '에게 전달 중</div>' +
+          sentTime +
+        '</div>'
       );
     } else {
+      // '나' 말풍선: 시각은 말풍선 바깥 왼쪽(카카오톡처럼)
       parts.push(
         '<div class="msg me">' +
+          sentTime +
           '<div class="bubble-wrap">' +
-            '<span class="speaker">나</span>' +
-            (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
+            '<div class="msg-head">' +
+              '<span class="speaker">나</span>' +
+              (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
+            '</div>' +
             '<div class="bubble me">' + esc(topicOf(item)) + '</div>' +
           '</div>' +
           '<div class="avatar me" aria-hidden="true">나</div>' +
@@ -559,13 +631,20 @@
 
     var cls = speakerClass(item.source);
     var who = speakerOf(item.source);
+    // 답변 말풍선의 시각은 답변이 온 시각(replied_at), 없으면 보냈을 때를 씁니다.
+    var answerTime = msgTimeHtml(item.replied_at || item.created_at);
+    var head =
+      '<div class="msg-head">' +
+        '<span class="speaker">' + esc(who) + '</span>' +
+        (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
+        answerTime +
+      '</div>';
     if (item.reply) {
       parts.push(
         '<div class="msg">' +
           '<div class="avatar ' + cls + '" aria-hidden="true">' + speakerInitial(item.source) + '</div>' +
           '<div class="bubble-wrap">' +
-            '<span class="speaker">' + esc(who) + '</span>' +
-            (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
+            head +
             '<div class="bubble ' + cls + '">' + esc(item.reply) + '</div>' +
           '</div>' +
         '</div>'
@@ -575,14 +654,28 @@
         '<div class="msg">' +
           '<div class="avatar ' + cls + '" aria-hidden="true">' + speakerInitial(item.source) + '</div>' +
           '<div class="bubble-wrap">' +
-            '<span class="speaker">' + esc(who) + '</span>' +
-            (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
+            head +
             '<div class="bubble ' + cls + ' wait">답변을 기다리는 중…</div>' +
           '</div>' +
         '</div>'
       );
     }
     return parts.join('');
+  }
+
+  // 날짜가 바뀌는 지점에 가운데 구분선을 넣습니다(시각이 없는 항목은 구분선 없이 그대로).
+  function datedHtml(items, itemHtml) {
+    var html = '';
+    var lastKey = '';
+    items.forEach(function (item) {
+      var stamp = seoulStamp(item.created_at);
+      if (stamp && stamp.key !== lastKey) {
+        html += dayDividerHtml(stamp);
+        lastKey = stamp.key;
+      }
+      html += itemHtml(item);
+    });
+    return html;
   }
 
   function renderFeed() {
@@ -601,7 +694,7 @@
     var html = hidden
       ? '<div class="arranged-note">🧹 화면에서 ' + hidden + '개를 접었어요 · 서버 기록은 그대로</div>'
       : '';
-    html += items.map(bubbleHtml).join('');
+    html += datedHtml(items, bubbleHtml);
     feed.innerHTML = html;
     scrollToBottom();
   }
@@ -995,6 +1088,19 @@
 
     state.usage = demoUsage();
     state.feed.clear();
+    // 여러 날짜에 걸친 대화 — 날짜 구분선(오늘·어제·그 이전)을 보여 주는 예시
+    state.feed.set('d0b', demoItem({
+      id: 'd0b', message: '지점 온라인 정보 점검 결과', topic: '지점 온라인 정보 점검 결과',
+      source: 'pickle', status: 'done', turn_index: 1, max_turns: 1, turns_left: 0,
+      created_at: at(60 * 48), reply: '27개 페이지 중 3건이 달라졌어요. 목록은 보고서에 정리했습니다.',
+      replied_at: at(60 * 48 - 2),
+    }));
+    state.feed.set('d0a', demoItem({
+      id: 'd0a', message: '어제 브리핑에 넣은 두 가지', topic: '어제 브리핑에 넣은 두 가지',
+      source: 'agent-room', status: 'done', turn_index: 1, max_turns: 1, turns_left: 0,
+      created_at: at(60 * 21), reply: '연말정산 미리보기와 건강검진 예약을 넣어 두었습니다.',
+      replied_at: at(60 * 21 - 2),
+    }));
     state.feed.set('d1', demoItem({
       id: 'd1', message: '[자동 회의 1/4] ' + topic, topic: topic,
       source: 'agent-room', status: 'done', turn_index: 1, max_turns: 4, turns_left: 3,
@@ -1032,6 +1138,13 @@
     }));
 
     state.order.clear();
+    state.order.set('o2', demoItem({
+      id: 'o2', message: '12월 14일 브리핑 항목 정리해 줘',
+      topic: '12월 14일 브리핑 항목 정리해 줘',
+      source: 'muse', status: 'done', turn_index: 1, max_turns: 1, turns_left: 0,
+      created_at: at(60 * 26), reply: '건강검진 예약과 연말정산 두 가지로 줄여 두었습니다.',
+      replied_at: at(60 * 26 - 3), acked: true,
+    }));
     state.order.set('o1', demoItem({
       id: 'o1', message: '이번 주 블로그 발행 일정 정리해 줘',
       topic: '이번 주 블로그 발행 일정 정리해 줘',
