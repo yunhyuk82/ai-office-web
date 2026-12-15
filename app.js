@@ -95,6 +95,7 @@
     if (source === 'system') return '알림';
     if (source === 'claude') return '클로드';
     if (source === 'gpt') return 'GPT';
+    if (source === 'grok') return '그록';
     if (source === 'local') return '로컬';
     return source === 'pickle' ? '피클AI' : '메타 뮤즈';
   }
@@ -103,6 +104,7 @@
     if (source === 'system') return 'system';
     if (source === 'claude') return 'claude';
     if (source === 'gpt') return 'gpt';
+    if (source === 'grok') return 'grok';
     if (source === 'local') return 'local';
     return source === 'pickle' ? 'pickle' : 'muse';
   }
@@ -111,6 +113,7 @@
     if (source === 'system') return '!';
     if (source === 'claude') return '클';
     if (source === 'gpt') return 'G';
+    if (source === 'grok') return '그';
     if (source === 'local') return '로';
     return source === 'pickle' ? '피' : '뮤';
   }
@@ -124,11 +127,12 @@
     'pickle': { full: '자료조사·확인·실행', mid: '자료조사·실행', compact: '조사·실행' },
     'claude': { full: '검증·반박', mid: '검증', compact: '검증' },
     'gpt': { full: '비교·요약', mid: '요약', compact: '요약' },
+    'grok': { full: '직설 반론·트렌드', mid: '반론·트렌드', compact: '반론' },
     'local': { full: '로컬 아이디어', mid: '아이디어', compact: '아이디어' },
   };
-  // 데모(?demo=1)는 서버 없이 같은 구성으로 그립니다.
+  // 데모(?demo=1)는 서버 없이 같은 구성으로 그립니다(현재 운영 구성과 같게).
   var DEMO_CONFIG = {
-    debate_participants: ['agent-room', 'pickle', 'claude', 'gpt'],
+    debate_participants: ['agent-room', 'pickle', 'claude', 'local', 'grok', 'gpt'],
   };
 
   // '뮤즈' '피클'처럼 짧게 — 이름 규칙은 speakerOf 하나만 씁니다.
@@ -175,11 +179,30 @@
   }
 
   // 넘칠 때만 더 짧은 문구로 내려갑니다(가로 스크롤은 만들지 않음).
+  // 6명처럼 참가자가 많은 구성에서는 문구를 다 빼고 이름만 남깁니다.
+  // 항목이 flex로 줄어들면 scrollWidth가 실제 폭을 감추므로 잠시 줄어들지 않게 두고,
+  // 내용 폭의 합과 안쪽 폭을 직접 비교합니다(scrollWidth는 가운데 정렬된 넘침을 반올림해 놓칩니다).
+  function overflowsBox(box) {
+    if (!box.clientWidth) return false; // 숨은 화면(다른 탭)에서는 재지 않습니다
+    box.classList.add('is-measuring');
+    var style = window.getComputedStyle(box);
+    var inner = box.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    var gap = parseFloat(style.columnGap) || 0;
+    var kids = box.children;
+    var sum = 0;
+    for (var i = 0; i < kids.length; i += 1) sum += kids[i].getBoundingClientRect().width;
+    if (kids.length > 1) sum += gap * (kids.length - 1);
+    box.classList.remove('is-measuring');
+    return sum > inner + 0.5;
+  }
+
   function fitRoles() {
     var bar = $('rolesBar');
     if (!bar || bar.hidden) return;
-    bar.classList.remove('is-tight');
-    if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('is-tight');
+    bar.classList.remove('is-mid', 'is-tight', 'is-names');
+    if (overflowsBox(bar)) bar.classList.add('is-mid');
+    if (overflowsBox(bar)) bar.classList.add('is-tight');
+    if (overflowsBox(bar)) bar.classList.add('is-names');
   }
 
   function setRoles(config) {
@@ -536,6 +559,8 @@
     if (!silent && state.tab === 'room' && !state.demo) refreshFeed().catch(function () {});
     if (!isOrder && !state.demo) refreshUsage(false);
     if (!isOrder) scrollToBottom();
+    // 숨은 동안에는 폭을 잴 수 없으니, 채팅방이 보일 때 칩·역할 줄을 다시 맞춥니다.
+    if (!isOrder) { fitRoles(); fitChips(); }
     autoGrow($(isOrder ? 'orderInput' : 'roomInput'));
   }
 
@@ -856,11 +881,13 @@
     return (m < 10 ? String(Math.round(m * 10) / 10) : String(Math.round(m))) + 'M';
   }
 
-  // 칩 줄 참가자 순서와 짧은 이름(메타 뮤즈 → 피클 → 클로드 → GPT)
+  // 칩 줄 참가자 순서와 짧은 이름(메타 뮤즈 → 피클 → 클로드 → 로컬 → 그록 → GPT)
   var CHIP_ORDER = [
     { key: 'agent-room', name: '뮤즈' },
     { key: 'pickle', name: '피클' },
     { key: 'claude', name: '클로드' },
+    { key: 'local', name: '로컬' },
+    { key: 'grok', name: '그록' },
     { key: 'gpt', name: 'GPT' },
   ];
 
@@ -892,11 +919,23 @@
         tokens = fmtTok(total);
         reported += 1;
       }
-      return '<span class="usage-chip">' + esc(chip.name) + ' ' + esc(tokens || '미집계') + '</span>';
+      // 값이 없는 칩은 좁은 화면에서 '미집계' 글자를 숨기고 이름만 남깁니다(아래 fitChips).
+      var empty = tokens ? '' : ' is-empty';
+      return '<span class="usage-chip' + empty + '">' + esc(chip.name) +
+        ' <span class="chip-val">' + esc(tokens || '미집계') + '</span></span>';
     }).join('');
 
     // 집계된 참가자가 하나도 없으면(로딩·401·집계 전) 칩 줄 자체를 숨깁니다.
     return reported ? html : '';
+  }
+
+  // 칩이 줄 밖으로 나가면(참가자가 많은 구성·좁은 화면) 값 없는 칩의 '미집계' 글자를 접습니다.
+  function fitChips() {
+    var box = $('usageChips');
+    if (!box || box.hidden) return;
+    box.classList.remove('is-compact', 'hide-empty');
+    if (overflowsBox(box)) box.classList.add('is-compact');
+    if (overflowsBox(box)) box.classList.add('hide-empty');
   }
 
   function setUsageChips(html) {
@@ -909,6 +948,7 @@
     }
     box.innerHTML = html;
     box.hidden = false;
+    fitChips();
   }
 
   // '예상 $0.0123 · ₩17' / 보고 없음 '미집계' / 단가 없음 '단가 없음'
@@ -1171,18 +1211,20 @@
     };
     return {
       ok: true, timezone: 'Asia/Seoul', cost_label: '예상 비용', usd_krw_rate: 1400, prices_configured: true,
-      note: '뮤즈·피클은 토큰 수를 보내지 않아 미집계입니다. 보고하는 워커(클로드 등)만 집계됩니다.',
-      today: { participants: [p('agent-room', '메타 뮤즈', 0, 0, 0, 0), p('pickle', '피클AI', 0, 0, 0, 0), p('claude', '클로드', 9800, 2100, 0.061, 3)],
-               total: p('total', '합계', 9800, 2100, 0.061, 3) },
-      month: { participants: [p('agent-room', '메타 뮤즈', 0, 0, 0, 0), p('pickle', '피클AI', 0, 0, 0, 0), p('claude', '클로드', 118400, 25300, 0.7347, 41)],
-               total: p('total', '합계', 118400, 25300, 0.7347, 41) },
+      note: '뮤즈·피클은 토큰 수를 보내지 않아 미집계입니다. 보고하는 워커(클로드·그록 등)만 집계됩니다.',
+      today: { participants: [p('agent-room', '메타 뮤즈', 0, 0, 0, 0), p('pickle', '피클AI', 0, 0, 0, 0),
+                 p('claude', '클로드', 9800, 2100, 0.061, 3), p('grok', '그록', 2600, 600, 0.0047, 2)],
+               total: p('total', '합계', 12400, 2700, 0.0657, 5) },
+      month: { participants: [p('agent-room', '메타 뮤즈', 0, 0, 0, 0), p('pickle', '피클AI', 0, 0, 0, 0),
+                 p('claude', '클로드', 118400, 25300, 0.7347, 41), p('grok', '그록', 21400, 4800, 0.0388, 9)],
+               total: p('total', '합계', 139800, 30100, 0.7735, 50) },
       meetings: [
         { meeting_id: 'm2', topic: '12월 25일 대구 여행 점검', started_at: new Date().toISOString(), calls: 4, input_tokens: 9800, output_tokens: 2100, cost_usd: 0.061, cost_krw: 85 },
         { meeting_id: 'm1', topic: '연말 이벤트 어떻게 할까', started_at: new Date().toISOString(), calls: 4, input_tokens: 11800, output_tokens: 2500, cost_usd: 0.0729, cost_krw: 102 },
       ],
       meeting_count_month: 9, avg_meeting_cost_usd: 0.0816, avg_meeting_cost_krw: 114,
-      budget: { monthly_budget_usd: 1, monthly_budget_krw: 1400, used_usd: 0.7347, used_krw: 1029, remaining_usd: 0.2653,
-                ratio: 0.7347, blocked: false, unpriced_calls: 0, enforceable: true },
+      budget: { monthly_budget_usd: 1, monthly_budget_krw: 1400, used_usd: 0.7735, used_krw: 1083, remaining_usd: 0.2265,
+                ratio: 0.7735, blocked: false, unpriced_calls: 0, enforceable: true },
     };
   }
 
@@ -1235,6 +1277,12 @@
       source: 'web', status: 'done', turn_index: 1, max_turns: 1, turns_left: 0,
       created_at: at(1), reply: '연말정산 미리보기 마감과 건강검진 예약 두 가지를 넣을게요.',
       replied_at: at(1), acked: true,
+    }));
+    state.feed.set('d5g', demoItem({
+      id: 'd5g', message: '그록, 대구 숙소 요즘 값 어때?', topic: '대구 숙소 요즘 값',
+      source: 'grok', status: 'done', turn_index: 1, max_turns: 1, turns_left: 0,
+      created_at: at(0.8), reply: '25일은 성수기라 평소보다 2배예요. 숙소를 지금 안 잡으면 더 오릅니다.',
+      replied_at: at(0.8),
     }));
     state.feed.set('d6', demoItem({
       id: 'd6', message: '피클아, 쿠팡 주문 상태 확인해 줘', topic: '피클아, 쿠팡 주문 상태 확인해 줘',
@@ -1367,6 +1415,7 @@
       autoGrow($('orderInput'));
       autoGrow($('roomInput'));
       fitRoles();
+      fitChips();
     });
     if (window.visualViewport) {
       // 모바일 키보드가 올라오면 화면 높이가 줄어듭니다. 그때도 컴포저가 가려지지 않게 다시 맞춥니다.
