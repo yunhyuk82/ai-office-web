@@ -122,11 +122,9 @@
     'claude': { full: '검증·반박', mid: '검증', compact: '검증' },
     'gpt': { full: '비교·요약', mid: '요약', compact: '요약' },
   };
-  // 데모(?demo=1)는 서버 없이 계산합니다.
+  // 데모(?demo=1)는 서버 없이 같은 구성으로 그립니다.
   var DEMO_CONFIG = {
     debate_participants: ['agent-room', 'pickle', 'claude', 'gpt'],
-    debate_rounds: 2,
-    debate_turns: 9,
   };
 
   // '뮤즈' '피클'처럼 짧게 — 이름 규칙은 speakerOf 하나만 씁니다.
