@@ -102,6 +102,25 @@
 
       <!-- 탭 2: 에이전트 채팅방 -->
       <section class="panel panel-room" id="panelRoom" role="tabpanel" aria-labelledby="tabRoom" hidden>
+        <!-- 작업실 상태 보드(2단계) — 6명 캐릭터 상태 배지 · 진행 중 업무 요약 -->
+        <section class="board" id="boardPanel" aria-label="작업실 상태 보드" hidden>
+          <div class="board-head">
+            <button type="button" class="board-summary" id="boardSummary" aria-haspopup="dialog" aria-controls="boardSheet">
+              <span class="board-title"><i class="board-title-dot" aria-hidden="true"></i>작업실 상태</span>
+              <span class="board-line" id="boardLine">불러오는 중…</span>
+            </button>
+            <span class="board-alert" id="boardAlert" role="status" hidden></span>
+            <button type="button" class="board-more" id="boardMore" aria-haspopup="dialog" aria-controls="boardSheet" aria-label="작업실 상태 보드 자세히 보기"><span class="board-more-full">자세히 </span>›</button>
+          </div>
+          <div class="board-strip" id="boardStrip" role="group" aria-label="AI 6명 상태"></div>
+        </section>
+
+        <!-- 아주 작은 화면(높이 700px 이하): 보드 대신 떠 있는 상태 버튼(방 안 오른쪽 위) -->
+        <button type="button" class="board-fab" id="boardFab" aria-haspopup="dialog" aria-controls="boardSheet" aria-label="작업실 상태 보드 열기" hidden>
+          <span class="board-fab-avatars" id="boardFabAvatars" aria-hidden="true"></span>
+          <span class="board-fab-label" aria-hidden="true">작업실</span>
+        </button>
+
         <details class="usage" id="usagePanel">
           <summary>
             <span class="usage-top">
@@ -226,6 +245,20 @@
       <button type="button" class="primary-btn sheet-submit" id="taskSubmit">업무 시작</button>
     </div>
   </section>
+
+  <!-- 작업실 상태 보드 시트(2단계) — 6명 자세히 · 진행 중 업무 · 최근 완료 · 빠른 업무 -->
+  <div class="sheet-backdrop" id="boardBackdrop" hidden></div>
+  <section class="sheet board-sheet" id="boardSheet" role="dialog" aria-modal="true" aria-labelledby="boardSheetTitle" hidden>
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 class="sheet-title" id="boardSheetTitle">작업실 상태 보드</h2>
+      <button type="button" class="sheet-close" id="boardClose" aria-label="닫기">×</button>
+    </div>
+    <div class="sheet-body board-sheet-body" id="boardSheetBody"></div>
+  </section>
+
+  <!-- 작업 완료 알림 토스트(닫기 가능 · 최대 2개) -->
+  <div class="done-toasts" id="doneToasts" aria-live="polite" aria-atomic="false"></div>
 
   <script src="config.js"></script>
   <script src="app.js"></script>

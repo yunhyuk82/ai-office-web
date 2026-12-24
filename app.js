@@ -24,9 +24,16 @@
 
   var POLL_ORDER_MS = 25000;   // 탭1: 25초
   var POLL_ROOM_MS = 28000;    // 탭2: 28초
+  var POLL_BOARD_MS = 12000;   // 작업실 상태 보드(/api/tasks): 12초
   var USAGE_REFRESH_MS = 60000; // 사용량 패널: 1분
   var QUICK_FOLLOWUP_MS = 9000;
   var ARRANGE_KEEP = 4;        // '정리'는 화면에서 마지막 4개만 남깁니다
+  // 작업실 상태 보드(2단계) 기준
+  var BOARD_DONE_MS = 30 * 60 * 1000;          // '다 했어요!' 배지 유지 — 완료 후 30분
+  var BOARD_ERROR_MS = 6 * 60 * 60 * 1000;     // '⚠️ 오류' 주의 배지 유지 — 최근 6시간
+  var BOARD_RECENT_DONE_MS = 24 * 60 * 60 * 1000; // 최근 완료 목록 — 24시간
+  var BOARD_TOAST_MS = 8000;                   // 완료 알림 토스트 자동 닫힘
+  var BOARD_MAX_TOASTS = 2;                    // 동시에 보이는 완료 알림 최대 2개
 
   var state = {
     demo: DEMO_PARAM,
@@ -50,6 +57,18 @@
     usageLoading: false,
     config: null,          // /api/config 응답(참가자·업무 API 지원 여부)
     sheetOpen: false,
+    boardTimer: null,
+    boardSheetOpen: false,
+    // 작업실 상태 보드(2단계) — GET /api/tasks 결과와 알림 중복 방지 상태
+    board: {
+      tasks: [],
+      available: true,     // 구버전 릴레이(/api/tasks 없음)면 false로 두고 보드를 감춥니다
+      seeded: false,       // 첫 로드는 알림 없이 '이미 본 것'으로만 기록
+      seen: {},            // 완료 알림 중복 방지(턴/업무 키)
+      derived: null,
+      selected: null,      // 보드 시트에서 선택한 AI
+      demoToast: null,
+    },
     // 신규 업무 시트 상태 — 1단계 3모드(single · pipeline · debate)
     task: {
       category: '',
@@ -460,15 +479,18 @@
     loadRoles();
     if (state.demo) {
       seedDemo();
+      seedDemoBoard();
       renderOrder();
       renderFeed();
       renderUsage();
       updateOrderStatus();
       updateRoomStatus();
+      renderBoard();
       return;
     }
     refreshOrder().catch(function () {});
     refreshFeed().catch(function () {});
+    refreshBoard().catch(function () {});
     startPolling();
   }
 
@@ -482,6 +504,14 @@
     state.acked.clear();
     state.usage = null;
     state.usageAt = 0;
+    state.board.tasks = [];
+    state.board.derived = null;
+    state.board.seen = {};
+    state.board.seeded = false;
+    state.board.available = true;
+    state.board.selected = null;
+    closeBoardSheet(true);
+    clearDoneToasts();
     stopTimers();
     showGate(message || '');
   }
@@ -649,9 +679,11 @@
   function stopTimers() {
     clearInterval(state.orderTimer);
     clearInterval(state.roomTimer);
+    clearInterval(state.boardTimer);
     clearTimeout(state.quickTimer);
     state.orderTimer = null;
     state.roomTimer = null;
+    state.boardTimer = null;
     state.quickTimer = null;
   }
 
@@ -667,6 +699,10 @@
         refreshFeed().catch(function () {});
       }, POLL_ROOM_MS);
     }
+    // 작업실 상태 보드는 탭과 상관없이 12초마다 갱신합니다(완료 알림도 그때 띄워요).
+    state.boardTimer = setInterval(function () {
+      refreshBoard().catch(function () {});
+    }, POLL_BOARD_MS);
   }
 
   function refreshOrder() {
@@ -1455,9 +1491,11 @@
           return;
         }
         toast(taskToast(data));
+        refreshBoard();
         clearTimeout(state.quickTimer);
         state.quickTimer = setTimeout(function () {
           refreshFeed().catch(function () {});
+          refreshBoard();
         }, QUICK_FOLLOWUP_MS);
       })
       .catch(function (error) {
@@ -1509,6 +1547,764 @@
       return;
     }
     showTaskError('릴레이가 아직 새 업무 API를 지원하지 않아 이어받기는 아직 안 돼요. 새 버전이 배포되면 쓸 수 있어요.');
+  }
+
+  // ------------------------------------------------------------- 작업실 상태 보드 (2단계)
+  // 지금 누가 일하고 있고 누가 끝냈는지 한눈에 보이는 작업실 상태 보드입니다.
+  //  - 채팅방 맨 위 유리 카드: 6명 캐릭터 아바타 + 상태 배지(대기 / 작업 중 / 다 했어요! / ⚠️ 오류)
+  //    + 진행 중 업무 한 줄 요약(예: '마케팅 · 이어받기 2/3 · 클로드 작업 중')
+  //  - 캐릭터나 요약을 누르면 보드 시트: 진행 중 업무 · 오류 · 6명 자세히 · 최근 완료 · '이 AI에게 새 업무'
+  //  - 데이터: 1단계 API `GET /api/tasks` 그대로(참가자 상태·턴 상태·제목·오류가 이미 다 들어 있음)
+  //  - 새로 끝난 턴/업무는 "이름, '…' 끝!" 토스트로 한 번만 알립니다(중복 방지 · 닫기 가능 · 최대 2개).
+
+  var BOARD_KEYS = ['agent-room', 'pickle', 'claude', 'local', 'grok', 'gpt'];
+
+  // 6명 캐릭터 — 각 AI의 기존 색(연보라·민트·살구·연두·앰버·하늘)과 역할 톤에 맞춘 동그란 마스코트.
+  // 인라인 SVG라 파일이 늘지 않고(서비스워커 캐시 목록 그대로) 오프라인에서도 그대로 보입니다.
+  var AVATAR_SVG = {
+    'agent-room':
+      '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">' +
+        '<circle cx="24" cy="24" r="23" fill="#e7e0fb" stroke="#b7a5ee" stroke-width="1.5"/>' +
+        '<path d="M36 8.5l1.4 2.9 3.2.5-2.3 2.2.5 3.2-2.8-1.5-2.8 1.5.5-3.2-2.3-2.2 3.2-.5z" fill="#ffd25e" stroke="#c9962b" stroke-width="1" stroke-linejoin="round"/>' +
+        '<circle cx="23" cy="27.5" r="13" fill="#f8f4ff" stroke="#7a66c9" stroke-width="1.8"/>' +
+        '<path d="M10.5 24.5q2.5-9.5 12.5-9.5t12.5 9.5q-3.5-2.8-7.5-2-1.6-2.8-4-1.6-2.2-1.2-4 1.6-4-.8-9.5 2z" fill="#c9b8f5" stroke="#7a66c9" stroke-width="1.2" stroke-linejoin="round"/>' +
+        '<path d="M16 27.5q2.2-2.6 4.4 0M25.6 27.5q2.2-2.6 4.4 0" stroke="#3f2d78" stroke-width="2" fill="none" stroke-linecap="round"/>' +
+        '<circle cx="15" cy="31.5" r="2" fill="#f7a8c0" opacity=".7"/>' +
+        '<circle cx="31" cy="31.5" r="2" fill="#f7a8c0" opacity=".7"/>' +
+        '<path d="M21 32q2 2 4 0" stroke="#3f2d78" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '</svg>',
+    'pickle':
+      '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">' +
+        '<circle cx="24" cy="24" r="23" fill="#d8f3e6" stroke="#a9dfc8" stroke-width="1.5"/>' +
+        '<path d="M24 11.5q-1.5-4.5 4-5.5.5 4.5-4 5.5z" fill="#6fcf97" stroke="#2f8a68" stroke-width="1.2" stroke-linejoin="round"/>' +
+        '<rect x="14.5" y="10.5" width="19" height="30" rx="9.5" fill="#9fe0c1" stroke="#2f8a68" stroke-width="1.8"/>' +
+        '<circle cx="18" cy="15" r="1.1" fill="#63c39a"/><circle cx="30" cy="17.5" r="1" fill="#63c39a"/><circle cx="29.5" cy="35.5" r="1.1" fill="#63c39a"/>' +
+        '<circle cx="20" cy="24" r="2.1" fill="#173f31"/><circle cx="28" cy="24" r="2.1" fill="#173f31"/>' +
+        '<circle cx="20.7" cy="23.3" r=".7" fill="#fff"/><circle cx="28.7" cy="23.3" r=".7" fill="#fff"/>' +
+        '<circle cx="16.8" cy="28.5" r="1.8" fill="#f7a8c0" opacity=".65"/><circle cx="31.2" cy="28.5" r="1.8" fill="#f7a8c0" opacity=".65"/>' +
+        '<path d="M21.5 29q2.5 2 5 0" stroke="#173f31" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '</svg>',
+    'claude':
+      '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">' +
+        '<circle cx="24" cy="24" r="23" fill="#fde6d6" stroke="#f2c3a2" stroke-width="1.5"/>' +
+        '<path d="M24 7l1.1 2.6 2.6 1.1-2.6 1.1-1.1 2.6-1.1-2.6-2.6-1.1 2.6-1.1z" fill="#dd8a52" stroke="#c56a35" stroke-width=".8" stroke-linejoin="round"/>' +
+        '<circle cx="24" cy="27.5" r="13" fill="#fff5ee" stroke="#c56a35" stroke-width="1.8"/>' +
+        '<circle cx="18.5" cy="26.5" r="4" fill="rgba(255,255,255,.65)" stroke="#7a3410" stroke-width="1.6"/>' +
+        '<circle cx="29.5" cy="26.5" r="4" fill="rgba(255,255,255,.65)" stroke="#7a3410" stroke-width="1.6"/>' +
+        '<path d="M22.5 26.5h3" stroke="#7a3410" stroke-width="1.6"/>' +
+        '<circle cx="18.5" cy="26.5" r="1.3" fill="#7a3410"/><circle cx="29.5" cy="26.5" r="1.3" fill="#7a3410"/>' +
+        '<circle cx="15.5" cy="32" r="1.8" fill="#f7a8c0" opacity=".65"/><circle cx="32.5" cy="32" r="1.8" fill="#f7a8c0" opacity=".65"/>' +
+        '<path d="M21.5 33q2.5 1.9 5 0" stroke="#7a3410" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '</svg>',
+    'local':
+      '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">' +
+        '<circle cx="24" cy="24" r="23" fill="#ecf4d9" stroke="#c9dda2" stroke-width="1.5"/>' +
+        '<path d="M24 15v-4" stroke="#5c7f2e" stroke-width="1.8" stroke-linecap="round"/>' +
+        '<path d="M24 11.5q-4-3-6.5 0 3 2.5 6.5 0z" fill="#8fcf5a" stroke="#4c6f24" stroke-width="1.1" stroke-linejoin="round"/>' +
+        '<path d="M24 11.5q4-3 6.5 0-3 2.5-6.5 0z" fill="#a5dd6f" stroke="#4c6f24" stroke-width="1.1" stroke-linejoin="round"/>' +
+        '<rect x="11.5" y="14" width="25" height="23" rx="7" fill="#f7fbea" stroke="#5c7f2e" stroke-width="1.8"/>' +
+        '<rect x="15.5" y="18" width="17" height="14.5" rx="4" fill="#e6f2cf" stroke="#86a94e" stroke-width="1.2"/>' +
+        '<circle cx="20" cy="24.5" r="1.9" fill="#2f4a14"/><circle cx="28" cy="24.5" r="1.9" fill="#2f4a14"/>' +
+        '<circle cx="20.6" cy="23.9" r=".6" fill="#fff"/><circle cx="28.6" cy="23.9" r=".6" fill="#fff"/>' +
+        '<circle cx="17.2" cy="28" r="1.3" fill="#f7a8c0" opacity=".65"/><circle cx="30.8" cy="28" r="1.3" fill="#f7a8c0" opacity=".65"/>' +
+        '<path d="M21.5 28.5q2.5 1.8 5 0" stroke="#2f4a14" stroke-width="1.7" fill="none" stroke-linecap="round"/>' +
+      '</svg>',
+    'grok':
+      '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">' +
+        '<circle cx="24" cy="24" r="23" fill="#f9e7c2" stroke="#ecd292" stroke-width="1.5"/>' +
+        '<path d="M10.5 20l2.5-10 8.5 5.5z" fill="#ffd27a" stroke="#a8741a" stroke-width="1.6" stroke-linejoin="round"/>' +
+        '<path d="M37.5 20l-2.5-10-8.5 5.5z" fill="#ffd27a" stroke="#a8741a" stroke-width="1.6" stroke-linejoin="round"/>' +
+        '<circle cx="24" cy="27.5" r="13" fill="#fff4d9" stroke="#a8741a" stroke-width="1.8"/>' +
+        '<path d="M24.8 15.5l-2.6 4.4h3.2l-2.4 4.4" stroke="#e08a00" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<circle cx="19" cy="27" r="2.1" fill="#4a3208"/><circle cx="29" cy="27" r="2.1" fill="#4a3208"/>' +
+        '<circle cx="19.7" cy="26.3" r=".7" fill="#fff"/><circle cx="29.7" cy="26.3" r=".7" fill="#fff"/>' +
+        '<path d="M16 22.8l4 .8M32 22.8l-4 .8" stroke="#6b4708" stroke-width="1.6" stroke-linecap="round"/>' +
+        '<circle cx="15" cy="31.5" r="1.9" fill="#f7a8c0" opacity=".65"/><circle cx="33" cy="31.5" r="1.9" fill="#f7a8c0" opacity=".65"/>' +
+        '<path d="M20.5 32.5q3.5 2 6.5-.4" stroke="#6b4708" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '</svg>',
+    'gpt':
+      '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">' +
+        '<circle cx="24" cy="24" r="23" fill="#e2eefb" stroke="#b9d5f2" stroke-width="1.5"/>' +
+        '<path d="M24 15v-5" stroke="#3a6ea5" stroke-width="1.8" stroke-linecap="round"/>' +
+        '<circle cx="24" cy="8.8" r="2.3" fill="#7fb6ea" stroke="#3a6ea5" stroke-width="1.4"/>' +
+        '<circle cx="24" cy="27.5" r="13" fill="#f6fbff" stroke="#3a6ea5" stroke-width="1.8"/>' +
+        '<circle cx="19" cy="26.5" r="2.1" fill="#1b3f66"/><circle cx="29" cy="26.5" r="2.1" fill="#1b3f66"/>' +
+        '<circle cx="19.7" cy="25.8" r=".7" fill="#fff"/><circle cx="29.7" cy="25.8" r=".7" fill="#fff"/>' +
+        '<circle cx="15" cy="31.5" r="1.9" fill="#f7a8c0" opacity=".65"/><circle cx="33" cy="31.5" r="1.9" fill="#f7a8c0" opacity=".65"/>' +
+        '<path d="M21 32q3 2.2 6 0" stroke="#1b3f66" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '</svg>',
+  };
+
+  // 상태 클래스(is-working / is-done / is-error)는 아바타·배지에 직접 붙습니다.
+  function avatarHtml(key, stateClass) {
+    var cls = stateClass && stateClass !== 'is-idle' ? ' ' + stateClass : '';
+    return '<span class="char-avatar' + cls + '">' + (AVATAR_SVG[key] || AVATAR_SVG.gpt) +
+      '<span class="char-mark" aria-hidden="true"></span></span>';
+  }
+
+  function boardTaskTime(task) {
+    var t = Date.parse((task && (task.updated_at || task.created_at)) || '');
+    return isNaN(t) ? 0 : t;
+  }
+
+  function boardTitleOf(task) {
+    var t = String((task && (task.title || task.prompt)) || '업무').replace(/\s+/g, ' ').trim();
+    return t || '업무';
+  }
+
+  // 알림·요약·최근 완료처럼 좁은 곳에 쓰는 제목은 길면 잘라 보여 줍니다(상세에는 전문).
+  function boardShort(text, max) {
+    var t = String(text || '업무');
+    var n = max || 28;
+    return t.length > n ? t.slice(0, n).trim() + '…' : t;
+  }
+
+  // 지금 차례인 턴: 워커가 집어 간(working) 턴 → 없으면 아직 안 끝난 첫 턴(대기 중인 차례)
+  function boardCurrentTurn(task) {
+    var states = (task && task.turn_states) || [];
+    var i;
+    for (i = 0; i < states.length; i += 1) {
+      if (states[i] && states[i].state === 'working') return states[i];
+    }
+    for (i = 0; i < states.length; i += 1) {
+      var s = states[i];
+      if (s && s.state !== 'done' && s.status !== 'error') return s;
+    }
+    return null;
+  }
+
+  function boardStepText(task, turn) {
+    var total = Number((task && task.total_turns) || 1);
+    var index = Number((turn && (turn.step_index || turn.turn_index)) || 1);
+    if (task && task.mode === 'pipeline') return '이어받기 ' + index + '/' + total;
+    if (task && task.mode === 'debate') return '함께 회의 ' + Number((turn && turn.turn_index) || 1) + '/' + total;
+    return '한 명에게';
+  }
+
+  // '마케팅 · 이어받기 2/3' — 업무 배지와 같은 문구 규칙
+  function boardTaskTag(task, turn) {
+    var t = turn || boardCurrentTurn(task);
+    var parts = [];
+    if (task && task.category) parts.push(String(task.category));
+    parts.push(boardStepText(task || {}, t));
+    return parts.join(' · ');
+  }
+
+  function boardActiveLine(task) {
+    var turn = boardCurrentTurn(task);
+    var who = turn && turn.source ? shortSpeakerOf(turn.source)
+      : (task.assignee ? shortSpeakerOf(task.assignee) : '');
+    return boardTaskTag(task, turn) + (who ? ' · ' + who + ' 작업 중' : '');
+  }
+
+  // /api/tasks 목록 → 6명 캐릭터 상태 + 진행 중/오류/최근 완료 + 요약 줄
+  function boardDerive(tasks) {
+    var now = Date.now();
+    var list = (tasks || []).filter(Boolean).slice().sort(function (a, b) {
+      return boardTaskTime(b) - boardTaskTime(a);
+    });
+    var active = list.filter(function (t) { return t.status === 'queued' || t.status === 'running'; });
+    var errors = list.filter(function (t) {
+      return t.status === 'error' && now - boardTaskTime(t) <= BOARD_ERROR_MS;
+    });
+    var doneRecent = list.filter(function (t) {
+      return t.status === 'done' && now - boardTaskTime(t) <= BOARD_RECENT_DONE_MS;
+    });
+
+    var chars = {};
+    BOARD_KEYS.forEach(function (key) {
+      chars[key] = { key: key, state: 'idle', task: null, turn: null, waiting: false, partial: false, error: '' };
+    });
+
+    // 1) 진행 중 업무 → 작업 중 / 자기 몫을 끝낸 사람은 '다 했어요!'
+    active.forEach(function (task) {
+      var cur = boardCurrentTurn(task);
+      (task.participants || []).forEach(function (p) {
+        var c = p && chars[p.source];
+        if (!c) return;
+        if (p.state === 'working' && c.state !== 'working') {
+          c.state = 'working'; c.task = task; c.turn = cur; c.waiting = false;
+        } else if (p.state === 'done' && c.state === 'idle') {
+          c.state = 'done'; c.task = task; c.partial = true;
+        } else if (p.error && c.state === 'idle') {
+          c.state = 'error'; c.task = task; c.error = String(task.error || '');
+        }
+      });
+      // 아직 워커가 집어 가지 않았어도 차례인 사람은 '작업 중(시작 대기)'으로 보여 줍니다.
+      if (cur && cur.source && chars[cur.source] && chars[cur.source].state === 'idle') {
+        chars[cur.source].state = 'working';
+        chars[cur.source].task = task;
+        chars[cur.source].turn = cur;
+        chars[cur.source].waiting = true;
+      }
+    });
+
+    // 2) 최근 오류 업무 → ⚠️ 오류 주의 배지
+    errors.forEach(function (task) {
+      (task.participants || []).forEach(function (p) {
+        var c = p && chars[p.source];
+        if (!c || c.state !== 'idle') return;
+        var erred = Boolean(p.error) || (task.turn_states || []).some(function (s) {
+          return s && s.source === p.source && s.status === 'error';
+        });
+        if (erred) { c.state = 'error'; c.task = task; c.error = String(task.error || ''); }
+      });
+    });
+
+    // 3) 최근 완료(30분) → '다 했어요!'
+    doneRecent.forEach(function (task) {
+      if (now - boardTaskTime(task) > BOARD_DONE_MS) return;
+      (task.participants || []).forEach(function (p) {
+        var c = p && chars[p.source];
+        if (!c || c.state !== 'idle') return;
+        if (p.state === 'done') { c.state = 'done'; c.task = task; c.partial = false; }
+      });
+    });
+
+    // 최근 완료 목록(시트용) — '이름, ‘…’ 끝!'
+    var recent = doneRecent.slice(0, 5).map(function (task) {
+      var states = task.turn_states || [];
+      var last = states.length ? states[states.length - 1] : null;
+      var schedule = task.schedule || [];
+      var source = (last && last.source) || task.assignee || schedule[schedule.length - 1] || '';
+      return { task: task, source: source, at: task.updated_at || task.created_at || '' };
+    });
+
+    // 보드 헤더 요약 줄
+    var summary = '';
+    var lineClass = '';
+    if (active.length) {
+      summary = boardActiveLine(active[0]) + (active.length > 1 ? ' 외 ' + (active.length - 1) + '건' : '');
+    } else if (errors.length) {
+      summary = '오류가 난 업무 ' + errors.length + '건 · 확인해 주세요';
+      lineClass = 'is-error';
+    } else if (recent.length && now - Date.parse(recent[0].at || '') <= BOARD_DONE_MS) {
+      summary = '최근 완료 · ' + shortSpeakerOf(recent[0].source) + ', ‘' +
+        boardShort(boardTitleOf(recent[0].task), 22) + '’ 끝!';
+      lineClass = 'is-idle';
+    } else {
+      summary = '지금은 모두 대기 중이에요';
+      lineClass = 'is-idle';
+    }
+
+    return { chars: chars, active: active, errors: errors, recent: recent, summary: summary, lineClass: lineClass };
+  }
+
+  // 캐릭터 하나의 상태 → 표시 문구
+  function boardCharStatus(key, derived) {
+    var c = (derived && derived.chars && derived.chars[key]) || null;
+    if (c && c.state === 'working') {
+      return {
+        cls: 'is-working', badge: '작업 중',
+        detail: boardTaskTag(c.task, c.turn) + (c.waiting ? ' 차례' : ''),
+      };
+    }
+    if (c && c.state === 'done') {
+      return { cls: 'is-done', badge: '다 했어요!', detail: boardShort(boardTitleOf(c.task), 24) };
+    }
+    if (c && c.state === 'error') {
+      return { cls: 'is-error', badge: '⚠️ 오류', detail: boardShort(boardTitleOf(c.task), 24) };
+    }
+    return { cls: 'is-idle', badge: '대기', detail: ROLE_TEXT[key] ? ROLE_TEXT[key].full : '' };
+  }
+
+  // 새로 끝난 턴/업무 — 완료 알림 후보(중복은 seen으로 거릅니다)
+  function boardDoneEvents(tasks) {
+    var events = [];
+    (tasks || []).filter(Boolean).forEach(function (task) {
+      var title = boardTitleOf(task);
+      var total = Number(task.total_turns || 1);
+      var states = task.turn_states || [];
+      if (task.mode === 'debate') {
+        // 함께 회의는 턴이 13개라 매 턴 알리면 너무 잦아서, 다 끝났을 때 한 번만 알립니다.
+        if (task.status === 'done') {
+          var last = states.length ? states[states.length - 1] : null;
+          var schedule = task.schedule || [];
+          events.push({
+            key: task.task_id + ':done',
+            source: (last && last.source) || schedule[schedule.length - 1] || task.assignee || 'gpt',
+            title: title, final: true, task: task,
+          });
+        }
+        return;
+      }
+      states.forEach(function (s) {
+        if (!s || s.state !== 'done') return;
+        var isFinal = task.status === 'done' && Number(s.turn_index) >= total;
+        events.push({
+          key: task.task_id + ':' + (s.item_id || s.turn_index),
+          source: s.source, title: title, final: isFinal,
+          step: Number(s.step_index || s.turn_index || 1), total: total, task: task,
+        });
+      });
+    });
+    return events;
+  }
+
+  function boardDoneText(ev) {
+    var name = shortSpeakerOf(ev.source);
+    var step = ev.final ? '' : ' ' + ev.step + '/' + ev.total + '단계';
+    return name + ', ‘' + boardShort(ev.title, 30) + '’' + step + ' 끝!';
+  }
+
+  // ---- 완료 알림 토스트 ----
+  function removeDoneToast(node) {
+    if (node && node.parentNode) node.parentNode.removeChild(node);
+  }
+
+  function clearDoneToasts() {
+    var box = $('doneToasts');
+    if (box) box.innerHTML = '';
+  }
+
+  function showDoneToast(ev) {
+    var box = $('doneToasts');
+    if (!box || !ev) return;
+    var node = document.createElement('div');
+    node.className = 'done-toast';
+    node.setAttribute('role', 'status');
+    node.innerHTML =
+      avatarHtml(ev.source) +
+      '<span class="done-toast-text">' + esc(boardDoneText(ev)) + '</span>' +
+      '<button type="button" class="done-toast-close" aria-label="알림 닫기">×</button>';
+    while (box.children.length >= BOARD_MAX_TOASTS) box.removeChild(box.firstChild);
+    box.appendChild(node);
+    var timer = setTimeout(function () { removeDoneToast(node); }, BOARD_TOAST_MS);
+    node.addEventListener('click', function (event) {
+      if (event.target.closest('.done-toast-close')) {
+        clearTimeout(timer);
+        removeDoneToast(node);
+        return;
+      }
+      clearTimeout(timer);
+      openBoardSheet(ev.source || null);
+    });
+  }
+
+  // ---- 인라인 보드 카드 ----
+  function boardStripHtml(derived) {
+    return BOARD_KEYS.map(function (key) {
+      var st = boardCharStatus(key, derived);
+      var stateKo = st.cls === 'is-working' ? '작업 중' : (st.cls === 'is-done' ? '다 했어요!' : (st.cls === 'is-error' ? '오류' : '대기'));
+      var label = shortSpeakerOf(key) + ', ' + stateKo + (st.detail ? ', ' + st.detail : '');
+      return '<button type="button" class="board-char ' + st.cls + '" data-char="' + esc(key) + '"' +
+        ' aria-haspopup="dialog" aria-controls="boardSheet" aria-label="' + esc(label) + '">' +
+        avatarHtml(key, st.cls) +
+        '<span class="char-name">' + esc(shortSpeakerOf(key)) + '</span>' +
+        '<span class="char-badge ' + st.cls + '">' + esc(st.badge) + '</span>' +
+      '</button>';
+    }).join('');
+  }
+
+  function boardFabHtml(derived) {
+    var box = $('boardFabAvatars');
+    if (box) {
+      box.innerHTML = BOARD_KEYS.map(function (key) {
+        var c = derived.chars[key] || {};
+        var cls = c.state && c.state !== 'idle' ? ' is-' + c.state : '';
+        return '<span class="board-fab-avatar' + cls + '">' + (AVATAR_SVG[key] || AVATAR_SVG.gpt) + '</span>';
+      }).join('');
+    }
+    var fab = $('boardFab');
+    if (fab) {
+      fab.classList.toggle('is-alert', derived.errors.length > 0);
+      fab.setAttribute('aria-label', '작업실 상태 보드 열기 — ' + derived.summary);
+    }
+  }
+
+  function renderBoard() {
+    var panel = $('boardPanel');
+    var fab = $('boardFab');
+    if (!state.board.available) {
+      if (panel) panel.hidden = true;
+      if (fab) fab.hidden = true;
+      return;
+    }
+    var derived = boardDerive(state.board.tasks);
+    state.board.derived = derived;
+    if (panel) panel.hidden = false;
+    if (fab) fab.hidden = false;
+
+    var line = $('boardLine');
+    if (line) {
+      line.textContent = derived.summary;
+      line.title = derived.summary;
+      line.classList.toggle('is-idle', derived.lineClass === 'is-idle');
+      line.classList.toggle('is-error', derived.lineClass === 'is-error');
+    }
+    var alert = $('boardAlert');
+    if (alert) {
+      if (derived.errors.length) {
+        alert.textContent = '⚠️ ' + derived.errors.length;
+        alert.title = '오류 ' + derived.errors.length + '건';
+        alert.setAttribute('aria-label', '오류 ' + derived.errors.length + '건');
+        alert.hidden = false;
+      } else {
+        alert.hidden = true;
+        alert.textContent = '';
+        alert.removeAttribute('title');
+        alert.removeAttribute('aria-label');
+      }
+    }
+    var strip = $('boardStrip');
+    if (strip) strip.innerHTML = boardStripHtml(derived);
+    boardFabHtml(derived);
+    if (state.boardSheetOpen) renderBoardSheet();
+  }
+
+  // ---- 상태 보드 시트 ----
+  function autoBoardSelection(derived) {
+    // 일하는 사람 → 오류 난 사람 → 방금 끝낸 사람 순으로 먼저 보여 줍니다.
+    var order = ['working', 'error', 'done', 'idle'];
+    for (var i = 0; i < order.length; i += 1) {
+      for (var j = 0; j < BOARD_KEYS.length; j += 1) {
+        var c = derived && derived.chars ? derived.chars[BOARD_KEYS[j]] : null;
+        if (c && c.state === order[i]) return BOARD_KEYS[j];
+      }
+    }
+    return BOARD_KEYS[0];
+  }
+
+  function boardStepsHtml(task) {
+    var states = task.turn_states || [];
+    if (!states.length) return '';
+    return '<div class="board-steps">' + states.map(function (s) {
+      if (!s) return '';
+      var cls = s.status === 'error' ? 'is-error'
+        : (s.state === 'working' ? 'is-working' : (s.state === 'done' ? 'is-done' : 'is-idle'));
+      var mark = cls === 'is-done' ? '✓' : (cls === 'is-working' ? '●' : (cls === 'is-error' ? '✕' : ''));
+      return '<span class="board-step ' + cls + '">' + avatarHtml(s.source || '') +
+        esc(shortSpeakerOf(s.source || '')) + (mark ? ' ' + mark : '') + '</span>';
+    }).join('') + '</div>';
+  }
+
+  function boardDetailHtml(key, derived) {
+    var st = boardCharStatus(key, derived);
+    var c = (derived.chars && derived.chars[key]) || {};
+    var name = shortSpeakerOf(key);
+    var full = speakerOf(key);
+    var role = ROLE_TEXT[key] ? ROLE_TEXT[key].full : '';
+    var badge = st.cls === 'is-working' ? '작업 중' : (st.cls === 'is-done' ? '다 했어요!' : (st.cls === 'is-error' ? '⚠️ 오류' : '대기'));
+    var lines = [];
+    if (st.cls === 'is-working' && c.task) {
+      var tag = boardTaskTag(c.task, c.turn);
+      var roleMid = ROLE_TEXT[key] ? ROLE_TEXT[key].mid : '';
+      lines.push('<p class="board-detail-line"><b>지금</b> ' + esc(tag) + ' · ‘' + esc(boardTitleOf(c.task)) + '’ ' +
+        esc(c.waiting ? '차례를 기다리는 중' : (roleMid ? roleMid + ' 작업 중' : '작업 중')) + '</p>');
+    } else if (st.cls === 'is-done' && c.task) {
+      var when = timeAgo(c.task.updated_at || c.task.created_at);
+      lines.push('<p class="board-detail-line"><b>' + (c.partial ? '맡은 부분 완료' : '완료') + '</b> ‘' +
+        esc(boardTitleOf(c.task)) + '’' + (when ? ' · ' + esc(when) : '') + '</p>');
+    } else if (st.cls === 'is-error' && c.task) {
+      lines.push('<p class="board-detail-line"><b>⚠️ 오류</b> ‘' + esc(boardTitleOf(c.task)) + '’' +
+        (c.error ? ' — ' + esc(c.error) : '') + '</p>');
+    } else {
+      lines.push('<p class="board-detail-line"><b>지금</b> 대기 중이에요. 역할: ' + esc(role || '참가자') + '</p>');
+    }
+    // 최근 완료 이력(최근 24시간)
+    var lastDone = null;
+    (derived.recent || []).forEach(function (row) {
+      if (lastDone) return;
+      var done = (row.task.participants || []).some(function (p) {
+        return p && p.source === key && p.state === 'done';
+      });
+      if (done) lastDone = row;
+    });
+    if (lastDone && !(st.cls === 'is-done' && c.task && c.task.task_id === lastDone.task.task_id)) {
+      lines.push('<p class="board-detail-line"><b>최근 완료</b> ‘' + esc(boardTitleOf(lastDone.task)) + '’ · ' +
+        esc(timeAgo(lastDone.at)) + '</p>');
+    }
+    return '<div class="board-detail">' +
+      '<div class="board-detail-head">' +
+        avatarHtml(key, st.cls) +
+        '<span class="board-detail-who"><span class="board-detail-name">' + esc(full) + '</span>' +
+        '<span class="board-detail-role">' + esc(role || '참가자') + '</span></span>' +
+        '<span class="char-badge ' + st.cls + '">' + esc(badge) + '</span>' +
+      '</div>' +
+      lines.join('') +
+      '<button type="button" class="board-quick-btn" data-quick="' + esc(key) + '">＋ ' + esc(name) + '에게 새 업무</button>' +
+    '</div>';
+  }
+
+  function boardSheetHtml(derived) {
+    var html = '';
+
+    // 진행 중 업무
+    if (derived.active.length) {
+      html += '<div class="board-sec"><h3 class="board-sec-title">진행 중 업무 <span class="board-sec-count">' +
+        derived.active.length + '</span></h3>' +
+        derived.active.map(function (task) {
+          var cur = boardCurrentTurn(task);
+          var who = cur && cur.source ? shortSpeakerOf(cur.source)
+            : (task.assignee ? shortSpeakerOf(task.assignee) : '');
+          return '<div class="board-task">' +
+            '<div class="board-task-top"><span class="task-badge">' + esc(boardTaskTag(task, cur)) + '</span>' +
+            '<span class="board-task-state">' + esc(who ? who + ' 작업 중' : '진행 중') + '</span></div>' +
+            '<div class="board-task-title">‘' + esc(boardTitleOf(task)) + '’</div>' +
+            boardStepsHtml(task) +
+          '</div>';
+        }).join('') + '</div>';
+    }
+
+    // 오류 업무
+    if (derived.errors.length) {
+      html += '<div class="board-sec"><h3 class="board-sec-title">주의가 필요해요 <span class="board-sec-count">' +
+        derived.errors.length + '</span></h3>' +
+        derived.errors.map(function (task) {
+          var who = (task.participants || []).filter(function (p) { return p && p.error; })
+            .map(function (p) { return shortSpeakerOf(p.source); }).join(', ');
+          return '<div class="board-task is-error">' +
+            '<div class="board-task-top"><span class="task-badge">' + esc(boardTaskTag(task, boardCurrentTurn(task))) + '</span>' +
+            '<span class="board-task-state">⚠️ ' + esc(who || '오류') + '</span></div>' +
+            '<div class="board-task-title">‘' + esc(boardTitleOf(task)) + '’</div>' +
+            (task.error ? '<p class="board-task-err">' + esc(task.error) + '</p>' : '') +
+          '</div>';
+        }).join('') + '</div>';
+    }
+
+    // 6명 캐릭터 그리드(모바일 3×2 · 560px+ 6열)
+    html += '<div class="board-sec"><h3 class="board-sec-title">AI 6명</h3>' +
+      '<div class="board-grid" id="boardGrid" role="group" aria-label="AI 6명 상태">' +
+      BOARD_KEYS.map(function (key) {
+        var st = boardCharStatus(key, derived);
+        var selected = state.board.selected === key;
+        var role = ROLE_TEXT[key] ? ROLE_TEXT[key].full : '';
+        var label = shortSpeakerOf(key) + ', ' + st.badge + (st.detail ? ', ' + st.detail : '');
+        return '<button type="button" class="board-card ' + st.cls + (selected ? ' is-selected' : '') + '" data-pick="' + esc(key) + '"' +
+          ' aria-pressed="' + (selected ? 'true' : 'false') + '" aria-label="' + esc(label) + '">' +
+          avatarHtml(key, st.cls) +
+          '<span class="char-name">' + esc(shortSpeakerOf(key)) + '</span>' +
+          '<span class="char-role">' + esc(role) + '</span>' +
+          '<span class="char-badge ' + st.cls + '">' + esc(st.badge) + '</span>' +
+        '</button>';
+      }).join('') + '</div></div>';
+
+    // 선택한 AI 상세 + 빠른 업무
+    html += boardDetailHtml(state.board.selected || autoBoardSelection(derived), derived);
+
+    // 최근 완료
+    if (derived.recent.length) {
+      html += '<div class="board-sec"><h3 class="board-sec-title">최근 완료</h3><div class="board-recent">' +
+        derived.recent.map(function (row) {
+          return '<div class="board-recent-row">' + avatarHtml(row.source) +
+            '<span class="board-recent-text">' + esc(shortSpeakerOf(row.source) + ', ‘' +
+              boardShort(boardTitleOf(row.task), 24) + '’ 끝!') + '</span>' +
+            '<span class="board-recent-time">' + esc(timeAgo(row.at)) + '</span></div>';
+        }).join('') + '</div></div>';
+    }
+
+    // 데모: 완료 알림 다시 보기
+    if (state.demo) {
+      html += '<div class="board-demo-row"><span>미리보기 모드예요 — 완료 알림을 다시 볼 수 있어요.</span>' +
+        '<button type="button" class="board-text-btn" data-board-demo-toast="1">완료 알림 보기</button></div>';
+    }
+    return html;
+  }
+
+  function renderBoardSheet() {
+    var body = $('boardSheetBody');
+    if (!body) return;
+    var derived = state.board.derived || boardDerive(state.board.tasks);
+    state.board.derived = derived;
+    if (!state.board.selected) state.board.selected = autoBoardSelection(derived);
+    body.innerHTML = boardSheetHtml(derived);
+  }
+
+  function openBoardSheet(key) {
+    var derived = state.board.derived || boardDerive(state.board.tasks);
+    state.board.derived = derived;
+    if (state.boardSheetOpen) {
+      if (key && derived.chars[key]) {
+        state.board.selected = key;
+        renderBoardSheet();
+      }
+      return;
+    }
+    state.board.selected = key && derived.chars[key] ? key : autoBoardSelection(derived);
+    state.boardSheetOpen = true;
+    $('boardBackdrop').hidden = false;
+    $('boardSheet').hidden = false;
+    renderBoardSheet();
+    setTimeout(function () {
+      var close = $('boardClose');
+      if (close && !state.demo) close.focus();
+    }, 30);
+  }
+
+  function closeBoardSheet(silent) {
+    if (!state.boardSheetOpen) return;
+    state.boardSheetOpen = false;
+    $('boardBackdrop').hidden = true;
+    $('boardSheet').hidden = true;
+    if (!silent) {
+      var back = $('boardMore');
+      if (back && back.offsetParent) back.focus();
+      else {
+        var fab = $('boardFab');
+        if (fab && fab.offsetParent) fab.focus();
+      }
+    }
+  }
+
+  // 캐릭터 상세의 '＋ 이 AI에게 새 업무' → 신규 업무 시트를 한 명에게 · 이 AI 담당으로 바로 열기
+  function boardQuickTask(key) {
+    if (!key) return;
+    closeBoardSheet(true);
+    state.task.mode = 'single';
+    state.task.assignee = key;
+    showTaskError('');
+    openTaskSheet();
+    var body = $('taskSheet').querySelector('.sheet-body');
+    if (body) body.scrollTop = 0;
+  }
+
+  function boardDemoReplay() {
+    var ev = state.board.demoToast || { source: 'agent-room', title: '로그인 토큰 만료 오류 정리', final: true };
+    showDoneToast(ev);
+  }
+
+  // ---- 데이터 갱신 ----
+  function applyBoardTasks(tasks) {
+    state.board.tasks = Array.isArray(tasks) ? tasks : [];
+    state.board.available = true;
+    var events = boardDoneEvents(state.board.tasks);
+    if (!state.board.seeded) {
+      // 처음 불러온 화면에서는 이미 끝나 있던 업무로 알림을 띄우지 않습니다(과거 알림·중복 방지).
+      events.forEach(function (ev) { state.board.seen[ev.key] = true; });
+      state.board.seeded = true;
+    } else {
+      events.forEach(function (ev) {
+        if (state.board.seen[ev.key]) return;
+        state.board.seen[ev.key] = true;
+        showDoneToast(ev);
+      });
+    }
+    renderBoard();
+  }
+
+  function refreshBoard() {
+    if (state.demo) { renderBoard(); return Promise.resolve(); }
+    if (!state.session) return Promise.resolve();
+    return api('/api/tasks?limit=20')
+      .then(function (data) {
+        applyBoardTasks((data && data.tasks) || []);
+      })
+      .catch(function (error) {
+        // 아직 1단계 업무 API가 없는 구버전 릴레이면 보드를 조용히 감춥니다.
+        if (error && (error.status === 404 || error.status === 405 || error.status === 501)) {
+          state.board.available = false;
+          renderBoard();
+          return;
+        }
+        if (error && error.status === 401) return; // api()가 이미 로그아웃 처리
+        // 일시적인 네트워크 오류면 마지막 상태를 그대로 둡니다.
+      });
+  }
+
+  // ---- 데모(?demo=1) 보드 예시 상태 ----
+  function demoBoardTask(over) {
+    var base = {
+      task_id: 'demo-board-task', meeting_id: 'demo-board-meeting',
+      mode: 'single', mode_label: '한 명에게', category: '', title: '', prompt: '',
+      status: 'done', ended: true,
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      total_turns: 1, current_turn: 1, completed_turns: 1,
+      assignee: null, steps: null, schedule: [], participants: [], turn_states: [], error: null,
+    };
+    Object.keys(over || {}).forEach(function (k) { base[k] = over[k]; });
+    return base;
+  }
+
+  function demoBoardParticipant(source, state, over) {
+    var base = {
+      source: source, name: speakerOf(source), role: ROLE_TEXT[source] ? ROLE_TEXT[source].full : '',
+      state: state, planned_turns: 1, done_turns: state === 'done' ? 1 : 0,
+      current_turn: 1, item_id: null, error: false,
+    };
+    Object.keys(over || {}).forEach(function (k) { base[k] = over[k]; });
+    return base;
+  }
+
+  function demoBoardTurn(index, source, state, status, over) {
+    var base = {
+      turn_index: index, step_index: null, source: source, name: speakerOf(source),
+      role: ROLE_TEXT[source] ? ROLE_TEXT[source].full : '', state: state, status: status, item_id: null,
+    };
+    Object.keys(over || {}).forEach(function (k) { base[k] = over[k]; });
+    return base;
+  }
+
+  function seedDemoBoard() {
+    var now = Date.now();
+    var at = function (minutesAgo) { return new Date(now - minutesAgo * 60000).toISOString(); };
+
+    // 1) 뮤즈 — 한 명에게(개발) 완료 3분 전 → '다 했어요!' + 완료 알림
+    var museDone = demoBoardTask({
+      task_id: 'demo-board-muse', mode: 'single', category: '개발', assignee: 'agent-room',
+      title: '로그인 토큰 만료 오류 정리', prompt: '로그인 토큰 만료 오류 정리', status: 'done',
+      created_at: at(9), updated_at: at(3),
+      schedule: ['agent-room'],
+      participants: [demoBoardParticipant('agent-room', 'done', { item_id: 'demo-board-muse-1' })],
+      turn_states: [demoBoardTurn(1, 'agent-room', 'done', 'done', { item_id: 'demo-board-muse-1' })],
+    });
+
+    // 2) 이어받기(마케팅) 진행 중 2/3 — 피클 완료, 클로드 작업 중, GPT 대기
+    var pipeline = demoBoardTask({
+      task_id: 'demo-board-pipeline', mode: 'pipeline', category: '마케팅',
+      title: '방수 매트 비교 글', prompt: '겨울 방수 매트 3종 비교 글을 써 줘', status: 'running', ended: false,
+      created_at: at(16), updated_at: at(2), total_turns: 3, current_turn: 2, completed_turns: 1,
+      steps: ['pickle', 'claude', 'gpt'], schedule: ['pickle', 'claude', 'gpt'],
+      participants: [
+        demoBoardParticipant('pickle', 'done', { item_id: 'demo-board-pipe-1' }),
+        demoBoardParticipant('claude', 'working', { done_turns: 0, current_turn: 2, item_id: 'demo-board-pipe-2' }),
+        demoBoardParticipant('gpt', 'idle', { done_turns: 0, current_turn: null, item_id: null }),
+      ],
+      turn_states: [
+        demoBoardTurn(1, 'pickle', 'done', 'done', { step_index: 1, item_id: 'demo-board-pipe-1' }),
+        demoBoardTurn(2, 'claude', 'working', 'pending', { step_index: 2, item_id: 'demo-board-pipe-2' }),
+        demoBoardTurn(3, 'gpt', 'idle', null, { step_index: 3, item_id: null }),
+      ],
+    });
+
+    // 3) 그록 — 한 명에게(영업) 완료 12분 전 → '다 했어요!'
+    var grokDone = demoBoardTask({
+      task_id: 'demo-board-grok', mode: 'single', category: '영업', assignee: 'grok',
+      title: '대구 숙소 요즘 값 조사', prompt: '대구 숙소 요즘 값 조사', status: 'done',
+      created_at: at(20), updated_at: at(12),
+      schedule: ['grok'],
+      participants: [demoBoardParticipant('grok', 'done', { item_id: 'demo-board-grok-1' })],
+      turn_states: [demoBoardTurn(1, 'grok', 'done', 'done', { item_id: 'demo-board-grok-1' })],
+    });
+
+    // 4) 로컬 — 한 명에게(개발) 오류 25분 전 → ⚠️ 오류
+    var localError = demoBoardTask({
+      task_id: 'demo-board-local', mode: 'single', category: '개발', assignee: 'local',
+      title: '지점 점검 리포트 자동화', prompt: '지점 점검 리포트 자동화', status: 'error', ended: true,
+      created_at: at(30), updated_at: at(25),
+      participants: [demoBoardParticipant('local', 'idle', { error: true, current_turn: 1, item_id: 'demo-board-local-1' })],
+      turn_states: [demoBoardTurn(1, 'local', 'idle', 'error', { item_id: 'demo-board-local-1' })],
+      error: '로컬 모델 응답 시간 초과 (600초)',
+    });
+
+    // 5) 피클 — 어제 완료된 예전 업무(최근 완료 목록 밖 · 어제 기록 예시)
+    var pickleOld = demoBoardTask({
+      task_id: 'demo-board-old', mode: 'single', category: '기타', assignee: 'pickle',
+      title: '지점 온라인 정보 점검 결과', prompt: '지점 온라인 정보 점검 결과', status: 'done',
+      created_at: at(60 * 26), updated_at: at(60 * 26 - 2),
+      schedule: ['pickle'],
+      participants: [demoBoardParticipant('pickle', 'done', { item_id: 'demo-board-old-1' })],
+      turn_states: [demoBoardTurn(1, 'pickle', 'done', 'done', { item_id: 'demo-board-old-1' })],
+    });
+
+    state.board.tasks = [museDone, pipeline, grokDone, localError, pickleOld];
+    state.board.available = true;
+    state.board.seen = {};
+    // 데모에서는 이미 끝난 완료를 본 것으로 치고, 첫 로드 때 완료 알림을 한 번 띄워 보여 줍니다.
+    boardDoneEvents(state.board.tasks).forEach(function (ev) { state.board.seen[ev.key] = true; });
+    state.board.seeded = true;
+    state.board.demoToast = { source: 'agent-room', title: '로그인 토큰 만료 오류 정리', final: true };
+    renderBoard();
+    setTimeout(function () { showDoneToast(state.board.demoToast); }, 350);
   }
 
   // ------------------------------------------------------------- 데모
@@ -1868,12 +2664,38 @@
     });
     $('taskSubmit').addEventListener('click', submitTask);
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && state.sheetOpen) closeTaskSheet();
+      if (event.key !== 'Escape') return;
+      if (state.boardSheetOpen) { closeBoardSheet(); return; }
+      if (state.sheetOpen) closeTaskSheet();
+    });
+
+    // 작업실 상태 보드(2단계) — 캐릭터·요약을 누르면 보드 시트, 빠른 업무·알림 닫기
+    $('boardSummary').addEventListener('click', function () { openBoardSheet(null); });
+    $('boardMore').addEventListener('click', function () { openBoardSheet(null); });
+    $('boardFab').addEventListener('click', function () { openBoardSheet(null); });
+    $('boardStrip').addEventListener('click', function (event) {
+      var btn = event.target.closest('.board-char');
+      if (!btn) return;
+      openBoardSheet(btn.getAttribute('data-char'));
+    });
+    $('boardClose').addEventListener('click', function () { closeBoardSheet(); });
+    $('boardBackdrop').addEventListener('click', function () { closeBoardSheet(); });
+    $('boardSheetBody').addEventListener('click', function (event) {
+      var card = event.target.closest('.board-card');
+      if (card) {
+        state.board.selected = card.getAttribute('data-pick');
+        renderBoardSheet();
+        return;
+      }
+      var quick = event.target.closest('[data-quick]');
+      if (quick) { boardQuickTask(quick.getAttribute('data-quick')); return; }
+      if (event.target.closest('[data-board-demo-toast]')) boardDemoReplay();
     });
 
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
       if (state.demo || !state.session) return;
+      refreshBoard().catch(function () {});
       if (state.tab === 'order') refreshOrder().catch(function () {});
       else {
         refreshFeed().catch(function () {});
