@@ -5,7 +5,7 @@
  *  - 같은 출처의 화면·파일은 **네트워크 우선**(배포하면 바로 새 화면) → 실패하면 캐시된 셸.
  *  - 캐시 이름에 버전을 붙여, 버전이 바뀌면 활성화 때 옛 캐시를 지웁니다.
  */
-var CACHE_VERSION = 'ai-office-web-v4';
+var CACHE_VERSION = 'ai-office-web-v5';
 var CACHE_PREFIX = 'ai-office-web-';
 
 var APP_SHELL = [

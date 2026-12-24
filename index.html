@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#141A2E" />
   <meta name="color-scheme" content="light" />
-  <meta name="description" content="피클·메타 뮤즈·클로드·GPT·그록이 한 방에서 회의하는 AI 비서실" />
-  <title>AI 비서실 · 피클 + 메타 뮤즈</title>
+  <meta name="description" content="피클·메타 뮤즈·클로드·로컬·그록·GPT 6명이 한 방에서 협업하는 AI 비서실" />
+  <title>AI 비서실 · AI 6명 협업</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png" />
@@ -25,7 +25,7 @@
       <div class="brand">
         <span class="brand-dot" aria-hidden="true"></span>
         <span class="brand-name">AI 비서실</span>
-        <span class="brand-tag">피클 + 메타 뮤즈</span>
+        <span class="brand-tag">AI 6명 협업</span>
       </div>
       <div class="topbar-right" id="topbarRight" hidden>
         <span class="user-email" id="userEmail"></span>
@@ -56,16 +56,19 @@
 
     <!-- 앱 -->
     <main class="app" id="appScreen" hidden>
-      <nav class="tabs" role="tablist" aria-label="비서실 화면">
-        <button type="button" class="tab is-active" id="tabOrder" role="tab"
-                aria-selected="true" aria-controls="panelOrder" data-tab="order">
-          비서실 지시
-        </button>
-        <button type="button" class="tab" id="tabRoom" role="tab"
-                aria-selected="false" aria-controls="panelRoom" data-tab="room">
-          에이전트 채팅방
-        </button>
-      </nav>
+      <div class="tabs">
+        <div class="tabs-tablist" role="tablist" aria-label="비서실 화면">
+          <button type="button" class="tab is-active" id="tabOrder" role="tab"
+                  aria-selected="true" aria-controls="panelOrder" data-tab="order">
+            비서실 지시
+          </button>
+          <button type="button" class="tab" id="tabRoom" role="tab"
+                  aria-selected="false" aria-controls="panelRoom" data-tab="room">
+            에이전트 채팅방
+          </button>
+        </div>
+        <button type="button" class="new-task-btn" id="newTaskBtn" aria-haspopup="dialog" aria-controls="taskSheet">＋ 신규 업무</button>
+      </div>
 
       <!-- 참가자 역할 줄: 사용량 위젯 바로 위, 두 탭 공통(상단 고정) -->
       <div class="roles" id="rolesBar" hidden></div>
@@ -120,7 +123,7 @@
 
         <div class="room-scroll" id="roomScroll">
           <div class="feed" id="roomFeed" aria-live="polite">
-            <p class="empty">아직 대화가 없어요. 아래에서 한 번 질문하거나 자동 회의를 시작해 보세요.</p>
+            <p class="empty">아직 대화가 없어요. 위의 ＋ 신규 업무로 시작하거나 아래에서 질문해 보세요.</p>
           </div>
         </div>
 
@@ -155,6 +158,74 @@
       </section>
     </main>
   </div>
+
+  <!-- 신규 업무 시트(모달) — 1단계: 카테고리 · 업무 내용 · 3모드 -->
+  <div class="sheet-backdrop" id="taskBackdrop" hidden></div>
+  <section class="sheet" id="taskSheet" role="dialog" aria-modal="true" aria-labelledby="taskSheetTitle" hidden>
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 class="sheet-title" id="taskSheetTitle">신규 업무</h2>
+      <button type="button" class="sheet-close" id="taskClose" aria-label="닫기">×</button>
+    </div>
+    <div class="sheet-body">
+      <div class="field">
+        <span class="field-label">카테고리 <span class="field-optional">선택</span></span>
+        <div class="chips" id="taskCategories" role="radiogroup" aria-label="카테고리">
+          <button type="button" class="chip" data-category="개발" role="radio" aria-checked="false">개발</button>
+          <button type="button" class="chip" data-category="마케팅" role="radio" aria-checked="false">마케팅</button>
+          <button type="button" class="chip" data-category="영업" role="radio" aria-checked="false">영업</button>
+          <button type="button" class="chip" data-category="기타" role="radio" aria-checked="false">기타</button>
+        </div>
+      </div>
+
+      <label class="field" for="taskPrompt">
+        <span class="field-label">업무 내용</span>
+        <textarea id="taskPrompt" class="input task-input" rows="3"
+                  placeholder="예: 다음 주에 올릴 겨울 방수 매트 비교 글 초안을 써 줘"></textarea>
+      </label>
+
+      <div class="field">
+        <span class="field-label">업무 방식</span>
+        <div class="mode-cards" id="taskModes" role="radiogroup" aria-label="업무 방식">
+          <button type="button" class="mode-card is-active" data-mode="single" role="radio" aria-checked="true">
+            <span class="mode-card-title">한 명에게 <em class="mode-tag">추천 · 빠름</em></span>
+            <span class="mode-card-desc">담당 AI 1명이 바로 답해요</span>
+          </button>
+          <button type="button" class="mode-card" data-mode="pipeline" role="radio" aria-checked="false">
+            <span class="mode-card-title">나눠서 이어받기</span>
+            <span class="mode-card-desc">2~6명이 순서대로 이어서 처리해요</span>
+          </button>
+          <button type="button" class="mode-card" data-mode="debate" role="radio" aria-checked="false">
+            <span class="mode-card-title">함께 회의</span>
+            <span class="mode-card-desc" id="taskDebateDesc">6명이 13턴으로 토론하고 요약해요</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="field task-panel" id="taskSinglePanel">
+        <span class="field-label">담당 AI</span>
+        <div class="chips" id="taskAssignee" role="radiogroup" aria-label="담당 AI"></div>
+        <p class="hint" id="taskAssigneeHint"></p>
+      </div>
+
+      <div class="field task-panel" id="taskPipelinePanel" hidden>
+        <span class="field-label">순서 <span class="field-optional">2~6명</span></span>
+        <div class="chips" id="taskStepsPick" role="group" aria-label="단계에 넣을 AI"></div>
+        <ol class="step-list" id="taskStepList"></ol>
+        <p class="hint" id="taskPipelineHint"></p>
+      </div>
+
+      <div class="field task-panel" id="taskDebatePanel" hidden>
+        <p class="hint" id="taskDebateHint"></p>
+      </div>
+
+      <p class="sheet-error" id="taskError" role="alert" hidden></p>
+    </div>
+    <div class="sheet-foot">
+      <button type="button" class="ghost-btn sheet-cancel" id="taskCancel">취소</button>
+      <button type="button" class="primary-btn sheet-submit" id="taskSubmit">업무 시작</button>
+    </div>
+  </section>
 
   <script src="config.js"></script>
   <script src="app.js"></script>
