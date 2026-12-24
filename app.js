@@ -48,6 +48,16 @@
     usage: null,
     usageAt: 0,
     usageLoading: false,
+    config: null,          // /api/config 응답(참가자·업무 API 지원 여부)
+    sheetOpen: false,
+    // 신규 업무 시트 상태 — 1단계 3모드(single · pipeline · debate)
+    task: {
+      category: '',
+      mode: 'single',
+      assignee: 'agent-room',
+      steps: ['agent-room', 'pickle', 'claude', 'gpt'],
+      submitting: false,
+    },
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -139,6 +149,9 @@
   function shortSpeakerOf(source) {
     return speakerOf(source).replace(/^메타\s+/, '').replace(/AI$/, '');
   }
+
+  // 신규 업무 시트도 같은 역할 문구를 씁니다.
+  var TASK_ROLES = ROLE_TEXT;
 
   function roleSpans(key) {
     var role = ROLE_TEXT[key];
@@ -232,7 +245,7 @@
       cache: 'no-store',
     })
       .then(function (res) { return res && res.ok ? res.json() : null; })
-      .then(function (data) { setRoles(data); })
+      .then(function (data) { state.config = data || null; setRoles(data); })
       .catch(function () { setRoles(null); });
   }
 
@@ -240,6 +253,35 @@
   function turnLabel(item) {
     var label = '회의 ' + Number(item.turn_index || 1) + '/' + Number(item.max_turns || 1);
     return item.kind === 'summary' ? label + ' · 요약' : label;
+  }
+
+  // ------------------------------------------------------- 업무 배지 (1단계)
+  // 항목에 mode/category가 있으면 말풍선 헤더에 작은 배지로 보여 줍니다.
+  // 예: '마케팅 · 이어받기 2/4', '개발 · 한 명에게', '개발 · 함께 회의 3/13'
+  var TASK_MODE_LABEL = { single: '한 명에게', pipeline: '이어받기', debate: '함께 회의' };
+
+  function isTaskItem(item) {
+    return Boolean(item && item.mode && TASK_MODE_LABEL[item.mode]);
+  }
+
+  function taskBadgeText(item) {
+    if (!isTaskItem(item)) return '';
+    var parts = [];
+    if (item.category) parts.push(String(item.category));
+    if (item.mode === 'pipeline') {
+      parts.push('이어받기 ' + Number(item.step_index || item.turn_index || 1) + '/' +
+        Number(item.step_count || item.max_turns || 1));
+    } else if (item.mode === 'debate') {
+      parts.push('함께 회의 ' + Number(item.turn_index || 1) + '/' + Number(item.max_turns || 1));
+    } else {
+      parts.push('한 명에게');
+    }
+    return parts.join(' · ');
+  }
+
+  function taskBadgeHtml(item) {
+    var text = taskBadgeText(item);
+    return text ? '<span class="task-badge">' + esc(text) + '</span>' : '';
   }
 
   function targetName(target) {
@@ -573,10 +615,10 @@
     $('turnRow').hidden = single;
     $('modeHint').textContent = single
       ? '한 번 묻고 한 번 답해요. 대상은 ' + targetName(state.target) + '.'
-      : '메타 뮤즈가 먼저 답하고 피클AI가 이어받아요. ' + state.turns + '턴에서 끝나요.';
+      : '뮤즈·피클이 번갈아 회의해요. "주제:"로 시작하면 6명 토론. ' + state.turns + '턴에서 끝나요.';
     $('roomInput').placeholder = single
       ? '한 번만 물어볼 내용을 적어 주세요'
-      : state.turns + '턴 회의로 이어갈 주제를 적어 주세요';
+      : state.turns + "턴 회의로 이어갈 주제 ('주제:'면 6명 토론)";
     applyTurns();
   }
 
@@ -671,8 +713,9 @@
   // ------------------------------------------------------------- 탭1 렌더
 
   function renderOrder() {
+    // 탭1은 기존 '지시 → 답' 카드만 보여 줍니다. 새 업무(모드 배지)는 채팅방에서 다룹니다.
     var items = Array.from(state.order.values())
-      .filter(function (item) { return Number(item.max_turns || 1) <= 1; })
+      .filter(function (item) { return Number(item.max_turns || 1) <= 1 && !isTaskItem(item); })
       .sort(function (a, b) { return String(a.created_at).localeCompare(String(b.created_at)); })
       .reverse()
       .slice(0, 30);
@@ -708,13 +751,13 @@
   function updateOrderStatus(message) {
     if (message) { $('orderStatus').textContent = message; return; }
     var waiting = Array.from(state.order.values()).filter(function (item) {
-      return item.status === 'pending' && Number(item.max_turns || 1) <= 1;
+      return item.status === 'pending' && Number(item.max_turns || 1) <= 1 && !isTaskItem(item);
     });
     if (waiting.length) {
       $('orderStatus').textContent = '답변을 기다려요 · ' + waiting.length + '건 (25초마다 확인)';
     } else {
       var done = Array.from(state.order.values())
-        .filter(function (item) { return item.reply && Number(item.max_turns || 1) <= 1; })
+        .filter(function (item) { return item.reply && Number(item.max_turns || 1) <= 1 && !isTaskItem(item); })
         .sort(function (a, b) {
           return String(a.replied_at || a.created_at).localeCompare(String(b.replied_at || b.created_at));
         });
@@ -730,12 +773,20 @@
     var isMeeting = Number(item.max_turns || 1) >= 2;
     var turn = Number(item.turn_index || 1);
     var sentTime = msgTimeHtml(item.created_at);
+    var badge = taskBadgeHtml(item);
     var parts = [];
 
     if (isMeeting && turn >= 2) {
+      // 2턴 이후 중계문 — 업무 모드면 '이어받기 n/m' / '함께 회의 n/m'으로 보여 줍니다.
+      var relay = item.mode === 'pipeline'
+        ? '🔗 이어받기 ' + turn + '/' + esc(item.max_turns)
+        : item.mode === 'debate'
+          ? '🤝 함께 회의 ' + turn + '/' + esc(item.max_turns)
+          : '🤝 회의 ' + turn + '/' + esc(item.max_turns);
+      if (item.category) relay = esc(item.category) + ' · ' + relay;
       parts.push(
         '<div class="relay-row">' +
-          '<div class="relay-badge">🤝 회의 ' + turn + '/' + esc(item.max_turns) +
+          '<div class="relay-badge">' + relay +
           ' · ' + esc(speakerOf(item.source)) + '에게 전달 중</div>' +
           sentTime +
         '</div>'
@@ -748,7 +799,7 @@
           '<div class="bubble-wrap">' +
             '<div class="msg-head">' +
               '<span class="speaker">나</span>' +
-              (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
+              (badge || (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '')) +
             '</div>' +
             '<div class="bubble me">' + esc(topicOf(item)) + '</div>' +
           '</div>' +
@@ -764,7 +815,7 @@
     var head =
       '<div class="msg-head">' +
         '<span class="speaker">' + esc(who) + '</span>' +
-        (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '') +
+        (badge || (isMeeting ? '<span class="turn-badge">' + esc(turnLabel(item)) + '</span>' : '')) +
         answerTime +
       '</div>';
     if (item.reply) {
@@ -784,6 +835,18 @@
           '<div class="bubble-wrap">' +
             head +
             '<div class="bubble ' + cls + ' wait">답변을 기다리는 중…</div>' +
+          '</div>' +
+        '</div>'
+      );
+    } else if (item.status === 'error') {
+      // 내장 워커가 답을 올리지 못한 업무 단계
+      var errorText = String(item.error || '답변을 올리지 못했어요.').replace(/^⚠️\s*/, '');
+      parts.push(
+        '<div class="msg">' +
+          '<div class="avatar ' + cls + '" aria-hidden="true">' + speakerInitial(item.source) + '</div>' +
+          '<div class="bubble-wrap">' +
+            head +
+            '<div class="bubble ' + cls + ' error">⚠️ ' + esc(errorText) + '</div>' +
           '</div>' +
         '</div>'
       );
@@ -811,7 +874,7 @@
       .sort(function (a, b) { return String(a.created_at).localeCompare(String(b.created_at)); });
     var feed = $('roomFeed');
     if (!items.length) {
-      feed.innerHTML = '<p class="empty">아직 대화가 없어요. 아래에서 한 번 질문하거나 자동 회의를 시작해 보세요.</p>';
+      feed.innerHTML = '<p class="empty">아직 대화가 없어요. 위의 ＋ 신규 업무로 시작하거나 아래에서 질문해 보세요.</p>';
       return;
     }
     var hidden = 0;
@@ -841,10 +904,14 @@
     if (pending.length) {
       var last = pending[pending.length - 1];
       var meeting = Number(last.max_turns || 1) >= 2;
+      var where = meeting ? ' · 회의 ' + Number(last.turn_index || 1) + '/' + last.max_turns : '';
+      if (last.mode === 'pipeline') {
+        where = ' · 이어받기 ' + Number(last.step_index || last.turn_index || 1) + '/' + last.max_turns;
+      } else if (last.mode === 'debate') {
+        where = ' · 함께 회의 ' + Number(last.turn_index || 1) + '/' + last.max_turns;
+      }
       $('roomStatus').textContent =
-        '다음 답변을 기다려요' +
-        (meeting ? ' · 회의 ' + Number(last.turn_index || 1) + '/' + last.max_turns : '') +
-        ' · ' + speakerOf(last.source);
+        '다음 답변을 기다려요' + where + ' · ' + speakerOf(last.source);
     } else if (state.lastSyncAt) {
       $('roomStatus').textContent = '마지막 동기화 ' + timeAgo(new Date(state.lastSyncAt).toISOString());
     } else {
@@ -1178,6 +1245,272 @@
       });
   }
 
+  // ------------------------------------------------------------- 신규 업무 (1단계)
+  // 카테고리 · 업무 내용 · 3모드(한 명에게 / 나눠서 이어받기 / 함께 회의) → POST /api/tasks
+
+  function taskParticipants() {
+    var parts = participantsOf(state.config || DEMO_CONFIG);
+    if (parts.length) return parts;
+    return ['agent-room', 'pickle', 'claude', 'gpt', 'grok', 'local'];
+  }
+
+  function taskTurnCount() {
+    var cfg = state.config || DEMO_CONFIG;
+    var turns = Number(cfg && cfg.debate_turns);
+    return turns > 0 ? turns : 13;
+  }
+
+  function showTaskError(message) {
+    var node = $('taskError');
+    if (!node) return;
+    node.textContent = message || '';
+    node.hidden = !message;
+  }
+
+  function taskAssigneeHtml() {
+    return taskParticipants().map(function (key) {
+      var active = key === state.task.assignee;
+      var role = TASK_ROLES[key] ? TASK_ROLES[key].compact : '';
+      return '<button type="button" class="chip' + (active ? ' is-active' : '') + '" data-assignee="' + esc(key) +
+        '" role="radio" aria-checked="' + (active ? 'true' : 'false') + '">' +
+        esc(shortSpeakerOf(key)) + (role ? ' <span class="chip-sub">' + esc(role) + '</span>' : '') + '</button>';
+    }).join('');
+  }
+
+  function taskStepsPickHtml() {
+    var steps = state.task.steps;
+    return taskParticipants().map(function (key) {
+      var pos = steps.indexOf(key);
+      var active = pos !== -1;
+      return '<button type="button" class="chip step-chip' + (active ? ' is-active' : '') + '" data-step="' + esc(key) +
+        '" aria-pressed="' + (active ? 'true' : 'false') + '">' +
+        (active ? '<span class="step-pos">' + (pos + 1) + '</span>' : '') +
+        esc(shortSpeakerOf(key)) + '</button>';
+    }).join('');
+  }
+
+  function taskStepListHtml() {
+    var steps = state.task.steps;
+    if (!steps.length) return '<li class="step-empty">아직 고른 AI가 없어요. 위에서 순서대로 고르세요.</li>';
+    return steps.map(function (key, index) {
+      var role = TASK_ROLES[key] ? TASK_ROLES[key].compact : '';
+      var name = shortSpeakerOf(key);
+      return '<li class="step-item" data-key="' + esc(key) + '">' +
+        '<span class="step-num">' + (index + 1) + '</span>' +
+        '<span class="step-name">' + esc(name) + '</span>' +
+        (role ? '<span class="step-role">' + esc(role) + '</span>' : '') +
+        '<span class="step-ctrl">' +
+          '<button type="button" class="step-btn" data-move="-1" data-index="' + index + '" aria-label="' + esc(name) + ' 앞으로"' + (index === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button type="button" class="step-btn" data-move="1" data-index="' + index + '" aria-label="' + esc(name) + ' 뒤로"' + (index === steps.length - 1 ? ' disabled' : '') + '>↓</button>' +
+          '<button type="button" class="step-btn step-remove" data-remove="' + index + '" aria-label="' + esc(name) + ' 빼기">✕</button>' +
+        '</span>' +
+      '</li>';
+    }).join('');
+  }
+
+  function renderTaskSheet() {
+    var task = state.task;
+    var cats = $('taskCategories').querySelectorAll('.chip');
+    for (var i = 0; i < cats.length; i += 1) {
+      var active = cats[i].getAttribute('data-category') === task.category;
+      cats[i].classList.toggle('is-active', active);
+      cats[i].setAttribute('aria-checked', active ? 'true' : 'false');
+    }
+    var cards = $('taskModes').querySelectorAll('.mode-card');
+    for (var j = 0; j < cards.length; j += 1) {
+      var on = cards[j].getAttribute('data-mode') === task.mode;
+      cards[j].classList.toggle('is-active', on);
+      cards[j].setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    $('taskSinglePanel').hidden = task.mode !== 'single';
+    $('taskPipelinePanel').hidden = task.mode !== 'pipeline';
+    $('taskDebatePanel').hidden = task.mode !== 'debate';
+
+    $('taskAssignee').innerHTML = taskAssigneeHtml();
+    var assignee = task.assignee;
+    var aRole = TASK_ROLES[assignee] ? TASK_ROLES[assignee].mid : '';
+    $('taskAssigneeHint').textContent = assignee
+      ? '담당: ' + shortSpeakerOf(assignee) + (aRole ? ' (' + aRole + ')' : '') + ' — 바로 답해요.'
+      : '담당 AI를 골라 주세요.';
+
+    $('taskStepsPick').innerHTML = taskStepsPickHtml();
+    $('taskStepList').innerHTML = taskStepListHtml();
+    var steps = task.steps;
+    $('taskPipelineHint').textContent = steps.length >= 2
+      ? steps.length + '단계 · 다음 단계가 이전 결과를 이어받아요.'
+      : 'AI를 2명 이상 고르면 단계가 만들어져요. (2~6명)';
+
+    var parts = taskParticipants();
+    $('taskDebateDesc').textContent = parts.length + '명이 ' + taskTurnCount() + '턴으로 토론하고 요약해요';
+    $('taskDebateHint').textContent =
+      '참가자 ' + parts.length + '명이 ' + taskTurnCount() + '턴으로 토론하고, 마지막 참가자가 전체를 요약해요. ' +
+      '카테고리와 내용만 있으면 바로 시작돼요.';
+  }
+
+  function openTaskSheet() {
+    if (state.sheetOpen) return;
+    // 참가자 구성이 바뀌어 기본 선택이 목록에 없으면 있는 참가자로 맞춥니다.
+    var parts = taskParticipants();
+    if (parts.length) {
+      if (parts.indexOf(state.task.assignee) === -1) state.task.assignee = parts[0];
+      state.task.steps = state.task.steps.filter(function (key) { return parts.indexOf(key) !== -1; });
+    }
+    state.sheetOpen = true;
+    showTaskError('');
+    $('taskBackdrop').hidden = false;
+    $('taskSheet').hidden = false;
+    renderTaskSheet();
+    setTimeout(function () {
+      var input = $('taskPrompt');
+      if (input && !state.demo) input.focus();
+    }, 30);
+  }
+
+  function closeTaskSheet() {
+    if (!state.sheetOpen) return;
+    state.sheetOpen = false;
+    $('taskBackdrop').hidden = true;
+    $('taskSheet').hidden = true;
+    $('newTaskBtn').focus();
+  }
+
+  function setTaskMode(mode) {
+    if (!TASK_MODE_LABEL[mode]) return;
+    state.task.mode = mode;
+    showTaskError('');
+    renderTaskSheet();
+  }
+
+  function toggleTaskStep(key) {
+    var steps = state.task.steps;
+    var pos = steps.indexOf(key);
+    if (pos === -1) steps.push(key);
+    else steps.splice(pos, 1);
+    showTaskError('');
+    renderTaskSheet();
+  }
+
+  function moveTaskStep(index, delta) {
+    var steps = state.task.steps;
+    var next = index + delta;
+    if (index < 0 || index >= steps.length || next < 0 || next >= steps.length) return;
+    var tmp = steps[index];
+    steps[index] = steps[next];
+    steps[next] = tmp;
+    showTaskError('');
+    renderTaskSheet();
+  }
+
+  function resetTaskPrompt() {
+    state.task.category = '';
+    $('taskPrompt').value = '';
+    autoGrow($('taskPrompt'));
+  }
+
+  function taskToast(data) {
+    var task = data && data.task;
+    if (!task) return '업무를 시작했어요.';
+    if (task.mode === 'pipeline') {
+      return '업무를 시작했어요. ' + task.total_turns + '단계 이어받기를 시작했어요.';
+    }
+    if (task.mode === 'debate') {
+      return '업무를 시작했어요. 함께 회의 ' + task.total_turns + '턴을 시작했어요.';
+    }
+    return '업무를 시작했어요. ' + speakerOf(task.assignee) + '에게 보냈어요.';
+  }
+
+  function submitTask() {
+    var prompt = $('taskPrompt').value.trim();
+    var task = state.task;
+    if (!prompt) { showTaskError('업무 내용을 적어 주세요.'); return; }
+    if (task.mode === 'single' && !task.assignee) { showTaskError('담당 AI를 골라 주세요.'); return; }
+    if (task.mode === 'pipeline' && task.steps.length < 2) {
+      showTaskError('순서에 AI를 2명 이상 넣어 주세요.');
+      return;
+    }
+    if (state.demo) { toast('미리보기 모드에서는 전송할 수 없어요.'); return; }
+    if (task.submitting) return;
+
+    var body = { prompt: prompt, mode: task.mode };
+    if (task.category) body.category = task.category;
+    if (task.mode === 'single') body.assignee = task.assignee;
+    if (task.mode === 'pipeline') body.steps = task.steps.slice();
+
+    task.submitting = true;
+    showTaskError('');
+    $('taskSubmit').disabled = true;
+    $('taskSubmit').textContent = '시작하는 중…';
+
+    api('/api/tasks', { method: 'POST', body: body })
+      .then(function (data) {
+        if (data.item) state.feed.set(data.item.id, data.item);
+        resetTaskPrompt();
+        closeTaskSheet();
+        if (state.tab !== 'room') setTab('room');
+        renderFeed();
+        updateRoomStatus();
+        if (data.blocked) {
+          toast('월 예산을 넘어 새 업무를 시작하지 않았어요.');
+          refreshUsage(true);
+          return;
+        }
+        toast(taskToast(data));
+        clearTimeout(state.quickTimer);
+        state.quickTimer = setTimeout(function () {
+          refreshFeed().catch(function () {});
+        }, QUICK_FOLLOWUP_MS);
+      })
+      .catch(function (error) {
+        // 릴레이가 아직 구버전(새 업무 API 없음)이면 기존 경로로 대신 보냅니다.
+        if (error && (error.status === 404 || error.status === 405 || error.status === 501)) {
+          fallbackTaskSend(body);
+          return;
+        }
+        showTaskError(error && error.message ? error.message : '업무를 시작하지 못했어요.');
+      })
+      .then(function () {
+        task.submitting = false;
+        $('taskSubmit').disabled = false;
+        $('taskSubmit').textContent = '업무 시작';
+      });
+  }
+
+  // 구버전 릴레이 대비 — debate는 "주제:" 회의로, single은 뮤즈·피클 지시로 대신 보냅니다.
+  function fallbackTaskSend(body) {
+    var finish = function (data, message) {
+      if (data.item) state.feed.set(data.item.id, data.item);
+      resetTaskPrompt();
+      closeTaskSheet();
+      if (state.tab !== 'room') setTab('room');
+      renderFeed();
+      updateRoomStatus();
+      toast(message);
+    };
+    var fail = function (err) { showTaskError(err && err.message ? err.message : '보내지 못했어요.'); };
+
+    if (body.mode === 'debate') {
+      var message = /^\s*주제\s*[:：]/.test(body.prompt) ? body.prompt : '주제: ' + body.prompt;
+      api('/api/muse-chat/send', { method: 'POST', body: { message: message } })
+        .then(function (data) { finish(data, '릴레이가 아직 새 버전이 아니라 회의로 대신 시작했어요.'); })
+        .catch(fail);
+      return;
+    }
+    if (body.mode === 'single' && (body.assignee === 'agent-room' || body.assignee === 'pickle')) {
+      api('/api/muse-chat/send', {
+        method: 'POST',
+        body: { message: body.prompt, target: body.assignee === 'pickle' ? 'pickle' : 'muse', meeting_turns: 1 },
+      })
+        .then(function (data) { finish(data, '릴레이가 아직 새 버전이 아니라 기존 지시로 대신 보냈어요.'); })
+        .catch(fail);
+      return;
+    }
+    if (body.mode === 'single') {
+      showTaskError('릴레이가 아직 새 업무 API를 지원하지 않아요. 지금은 뮤즈·피클에게만 보낼 수 있어요.');
+      return;
+    }
+    showTaskError('릴레이가 아직 새 업무 API를 지원하지 않아 이어받기는 아직 안 돼요. 새 버전이 배포되면 쓸 수 있어요.');
+  }
+
   // ------------------------------------------------------------- 데모
 
   function demoItem(overrides) {
@@ -1288,6 +1621,40 @@
       id: 'd6', message: '피클아, 쿠팡 주문 상태 확인해 줘', topic: '피클아, 쿠팡 주문 상태 확인해 줘',
       source: 'pickle', status: 'pending', turn_index: 1, max_turns: 1, turns_left: 0,
       created_at: at(0.5),
+    }));
+
+    // 1단계 업무 배지 예시 — 한 명에게(개발) · 나눠서 이어받기(마케팅)
+    state.feed.set('ds1', demoItem({
+      id: 'ds1', message: '[업무 · 한 명에게] 로그인 토큰 만료 오류 정리', topic: '로그인 토큰 만료 오류 정리',
+      source: 'claude', status: 'done', turn_index: 1, max_turns: 1, turns_left: 0,
+      mode: 'single', category: '개발', assignee: 'claude',
+      task_id: 'demo-task-single', title: '로그인 토큰 만료 오류 정리',
+      created_at: at(26),
+      reply: '원인은 만료된 토큰을 401이 아닌 500으로 올리는 부분입니다. 수정 위치와 테스트를 정리했어요.',
+      replied_at: at(25),
+    }));
+    state.feed.set('dp1', demoItem({
+      id: 'dp1', message: '[업무 이어받기 1/3] 방수 매트 비교 글', topic: '방수 매트 비교 글',
+      source: 'pickle', status: 'done', turn_index: 1, max_turns: 3, turns_left: 2,
+      mode: 'pipeline', category: '마케팅', steps: ['pickle', 'claude', 'gpt'], step_index: 1, step_count: 3,
+      task_id: 'demo-task-pipeline', title: '방수 매트 비교 글',
+      created_at: at(12), reply: '가격·방수 등급·무게를 3종으로 비교표를 만들었어요.', replied_at: at(11),
+    }));
+    state.feed.set('dp2', demoItem({
+      id: 'dp2', message: '[업무 이어받기 2/3] 방수 매트 비교 글', topic: '방수 매트 비교 글',
+      source: 'claude', status: 'done', turn_index: 2, max_turns: 3, turns_left: 1,
+      mode: 'pipeline', category: '마케팅', steps: ['pickle', 'claude', 'gpt'], step_index: 2, step_count: 3,
+      task_id: 'demo-task-pipeline', title: '방수 매트 비교 글',
+      created_at: at(7),
+      reply: '2단계 검증: 등급 표기와 실제 시험 수치가 다른 항목이 하나 있어 그대로 쓰면 안 됩니다.',
+      replied_at: at(6),
+    }));
+    state.feed.set('dp3', demoItem({
+      id: 'dp3', message: '[업무 이어받기 3/3] 방수 매트 비교 글', topic: '방수 매트 비교 글',
+      source: 'gpt', status: 'pending', turn_index: 3, max_turns: 3, turns_left: 0,
+      mode: 'pipeline', category: '마케팅', steps: ['pickle', 'claude', 'gpt'], step_index: 3, step_count: 3,
+      task_id: 'demo-task-pipeline', title: '방수 매트 비교 글',
+      created_at: at(2),
     }));
 
     state.order.clear();
@@ -1414,6 +1781,7 @@
     window.addEventListener('resize', function () {
       autoGrow($('orderInput'));
       autoGrow($('roomInput'));
+      autoGrow($('taskPrompt'));
       fitRoles();
       fitChips();
     });
@@ -1445,6 +1813,62 @@
       state.arranged = false;
       renderFeed();
       $('restoreBtn').hidden = true;
+    });
+
+    // 신규 업무 시트(1단계) — 버튼으로 열고, 카드·칩으로 고르고, 업무 시작으로 보냅니다.
+    $('newTaskBtn').addEventListener('click', openTaskSheet);
+    $('taskClose').addEventListener('click', closeTaskSheet);
+    $('taskCancel').addEventListener('click', closeTaskSheet);
+    $('taskBackdrop').addEventListener('click', closeTaskSheet);
+
+    $('taskCategories').addEventListener('click', function (event) {
+      var chip = event.target.closest('.chip');
+      if (!chip) return;
+      var value = chip.getAttribute('data-category');
+      state.task.category = state.task.category === value ? '' : value;
+      showTaskError('');
+      renderTaskSheet();
+    });
+    $('taskModes').addEventListener('click', function (event) {
+      var card = event.target.closest('.mode-card');
+      if (!card) return;
+      setTaskMode(card.getAttribute('data-mode'));
+    });
+    $('taskAssignee').addEventListener('click', function (event) {
+      var chip = event.target.closest('.chip');
+      if (!chip) return;
+      state.task.assignee = chip.getAttribute('data-assignee');
+      showTaskError('');
+      renderTaskSheet();
+    });
+    $('taskStepsPick').addEventListener('click', function (event) {
+      var chip = event.target.closest('.chip');
+      if (!chip) return;
+      toggleTaskStep(chip.getAttribute('data-step'));
+    });
+    $('taskStepList').addEventListener('click', function (event) {
+      var btn = event.target.closest('.step-btn');
+      if (!btn) return;
+      if (btn.getAttribute('data-remove') !== null) {
+        var removeAt = Number(btn.getAttribute('data-remove'));
+        if (!isNaN(removeAt)) {
+          state.task.steps.splice(removeAt, 1);
+          showTaskError('');
+          renderTaskSheet();
+        }
+        return;
+      }
+      var move = Number(btn.getAttribute('data-move'));
+      var index = Number(btn.getAttribute('data-index'));
+      if (!isNaN(move) && !isNaN(index)) moveTaskStep(index, move);
+    });
+    $('taskPrompt').addEventListener('input', function () {
+      showTaskError('');
+      autoGrow($('taskPrompt'));
+    });
+    $('taskSubmit').addEventListener('click', submitTask);
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && state.sheetOpen) closeTaskSheet();
     });
 
     document.addEventListener('visibilitychange', function () {
