@@ -187,6 +187,13 @@
       <button type="button" class="sheet-close" id="taskClose" aria-label="닫기">×</button>
     </div>
     <div class="sheet-body">
+      <!-- 컴퍼니 프리셋 (릴레이 /api/config의 company.presets가 있을 때만 보임) -->
+      <div class="field" id="taskPresetField" hidden>
+        <span class="field-label">컴퍼니 프리셋 <span class="field-optional">선택</span></span>
+        <div class="preset-list" id="taskPresets" role="group" aria-label="컴퍼니 프리셋"></div>
+        <p class="hint" id="taskPresetHint"></p>
+      </div>
+
       <div class="field">
         <span class="field-label">카테고리 <span class="field-optional">선택</span></span>
         <div class="chips" id="taskCategories" role="radiogroup" aria-label="카테고리">
@@ -196,6 +203,12 @@
           <button type="button" class="chip" data-category="기타" role="radio" aria-checked="false">기타</button>
         </div>
       </div>
+
+      <label class="field" for="taskTitle">
+        <span class="field-label">제목 <span class="field-optional">선택</span></span>
+        <input id="taskTitle" class="input task-title-input" type="text" maxlength="200"
+               placeholder="비우면 업무 내용 첫 줄로 정해요" autocomplete="off" />
+      </label>
 
       <label class="field" for="taskPrompt">
         <span class="field-label">업무 내용</span>
