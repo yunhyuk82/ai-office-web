@@ -69,12 +69,14 @@
       selected: null,      // 보드 시트에서 선택한 AI
       demoToast: null,
     },
-    // 신규 업무 시트 상태 — 1단계 3모드(single · pipeline · debate)
+    // 신규 업무 시트 상태 — 1단계 3모드(single · pipeline · debate) + 컴퍼니 프리셋
     task: {
       category: '',
       mode: 'single',
       assignee: 'agent-room',
       steps: ['agent-room', 'pickle', 'claude', 'gpt'],
+      preset: '',
+      titleAuto: false,
       submitting: false,
     },
   };
@@ -123,6 +125,7 @@
   function speakerOf(source) {
     if (source === 'system') return '알림';
     if (source === 'claude') return '클로드';
+    if (source === 'gemini') return '제미나이';
     if (source === 'gpt') return 'GPT';
     if (source === 'grok') return '그록';
     if (source === 'local') return '로컬';
@@ -132,6 +135,7 @@
   function speakerClass(source) {
     if (source === 'system') return 'system';
     if (source === 'claude') return 'claude';
+    if (source === 'gemini') return 'gemini';
     if (source === 'gpt') return 'gpt';
     if (source === 'grok') return 'grok';
     if (source === 'local') return 'local';
@@ -141,6 +145,7 @@
   function speakerInitial(source) {
     if (source === 'system') return '!';
     if (source === 'claude') return '클';
+    if (source === 'gemini') return '젬';
     if (source === 'gpt') return 'G';
     if (source === 'grok') return '그';
     if (source === 'local') return '로';
@@ -155,13 +160,72 @@
     'agent-room': { full: '발제·구조화', mid: '발제', compact: '발제' },
     'pickle': { full: '자료조사·확인·실행', mid: '자료조사·실행', compact: '조사·실행' },
     'claude': { full: '검증·반박', mid: '검증', compact: '검증' },
+    'gemini': { full: '긴 자료·이미지 심층 판독', mid: '심층 판독', compact: '판독' },
     'gpt': { full: '비교·요약', mid: '요약', compact: '요약' },
     'grok': { full: '직설 반론·트렌드', mid: '반론·트렌드', compact: '반론' },
     'local': { full: '로컬 아이디어', mid: '아이디어', compact: '아이디어' },
   };
   // 데모(?demo=1)는 서버 없이 같은 구성으로 그립니다(현재 운영 구성과 같게).
+  // company는 릴레이 `/api/config`의 `company` 필드(프리셋·비용 등급)와 같은 모양입니다.
+  var DEMO_COMPANY = {
+    api: true,
+    tiers: { 'agent-room': 'free', 'pickle': 'free', 'claude': 'paid', 'gemini': 'paid', 'local': 'free', 'grok': 'free', 'gpt': 'free' },
+    participant_tiers: [
+      { source: 'agent-room', name: '메타 뮤즈', tier: 'free', tier_label: '무료', duty: '매니저 발주' },
+      { source: 'pickle', name: '피클AI', tier: 'free', tier_label: '무료', duty: '검색·이미지·임시저장·노트북 적재' },
+      { source: 'claude', name: '클로드', tier: 'paid', tier_label: '유료', model: 'claude-opus-5-6', duty: '최종 편집장·규정/팩트 검수' },
+      { source: 'gemini', name: '제미나이', tier: 'paid', tier_label: '유료', duty: '긴 자료·이미지·캡처 심층 판독' },
+      { source: 'local', name: '로컬', tier: 'free', tier_label: '무료', model: 'qwen3-debate:8b', duty: '초안·반복' },
+      { source: 'grok', name: '그록', tier: 'free', tier_label: '무료', duty: '트렌드·3초 훅·반론' },
+      { source: 'gpt', name: 'GPT', tier: 'free', tier_label: '무료', duty: '체크리스트·요약' },
+    ],
+    presets: [
+      {
+        id: 'blog_post', label: '블로그 비교·정보 글', title_template: '{topic} 비교·정보 글',
+        description: '리서치 → 훅·트렌드 → 초안 → 최종 검수 → 임시저장', category: '블로그', mode: 'pipeline',
+        steps: ['pickle', 'grok', 'local', 'claude', 'pickle'],
+        flow: [
+          { source: 'pickle', role: '리서치', optional: false },
+          { source: 'grok', role: '훅·트렌드', optional: false },
+          { source: 'local', role: '초안', optional: false },
+          { source: 'gemini', role: '심층 판독', optional: true },
+          { source: 'claude', role: '최종 검수', optional: false },
+          { source: 'pickle', role: '제작·임시저장', optional: false },
+        ],
+      },
+      {
+        id: 'threads_card', label: '쓰레드 카드뉴스', title_template: '{topic} 카드뉴스',
+        description: '트렌드 훅 → 팩트 수집 → 카드 문구 → 최종 검수 → 카드 제작', category: '카드뉴스', mode: 'pipeline',
+        steps: ['grok', 'pickle', 'local', 'claude', 'pickle'],
+        flow: [
+          { source: 'grok', role: '훅·트렌드', optional: false },
+          { source: 'pickle', role: '팩트 수집', optional: false },
+          { source: 'local', role: '카드 문구', optional: false },
+          { source: 'gemini', role: '이미지 판독', optional: true },
+          { source: 'claude', role: '최종 검수', optional: false },
+          { source: 'pickle', role: '카드 제작', optional: false },
+        ],
+      },
+      {
+        id: 'shorts_script', label: '숏츠 30초 대본', title_template: '{topic} 숏츠 30초 대본',
+        description: '트렌드 훅 → 팩트 수집 → 30초 대본 → 최종 검수 → 제목·썸네일', category: '숏츠', mode: 'pipeline',
+        steps: ['grok', 'pickle', 'local', 'claude', 'pickle'],
+        flow: [
+          { source: 'grok', role: '3초 훅', optional: false },
+          { source: 'pickle', role: '팩트 수집', optional: false },
+          { source: 'local', role: '30초 대본', optional: false },
+          { source: 'gemini', role: '영상·이미지 판독', optional: true },
+          { source: 'claude', role: '최종 검수', optional: false },
+          { source: 'pickle', role: '제목·썸네일', optional: false },
+        ],
+      },
+    ],
+  };
   var DEMO_CONFIG = {
     debate_participants: ['agent-room', 'pickle', 'claude', 'local', 'grok', 'gpt'],
+    debate_turns: 13,
+    task_categories: ['개발', '마케팅', '영업', '리서치', '대본', '카드뉴스', '블로그', '숏츠', '기타'],
+    company: DEMO_COMPANY,
   };
 
   // '뮤즈' '피클'처럼 짧게 — 이름 규칙은 speakerOf 하나만 씁니다.
@@ -254,9 +318,16 @@
     fitRoles();
   }
 
+  function applyConfig(data) {
+    state.config = data || null;
+    setRoles(data);
+    renderTaskCategories();
+    if (state.sheetOpen) renderTaskSheet();
+  }
+
   function loadRoles() {
     if (state.demo) {
-      setRoles(DEMO_CONFIG);
+      applyConfig(DEMO_CONFIG);
       return Promise.resolve();
     }
     return fetch(baseUrl() + '/api/config', {
@@ -264,8 +335,8 @@
       cache: 'no-store',
     })
       .then(function (res) { return res && res.ok ? res.json() : null; })
-      .then(function (data) { state.config = data || null; setRoles(data); })
-      .catch(function () { setRoles(null); });
+      .then(function (data) { applyConfig(data); })
+      .catch(function () { applyConfig(null); });
   }
 
   // '회의 3/10'. 서버가 요약 턴(kind=summary)으로 표시한 항목에는 '· 요약'을 덧붙입니다.
@@ -1284,6 +1355,55 @@
   // ------------------------------------------------------------- 신규 업무 (1단계)
   // 카테고리 · 업무 내용 · 3모드(한 명에게 / 나눠서 이어받기 / 함께 회의) → POST /api/tasks
 
+  // ------------------------------------------------------- 컴퍼니 메타데이터 (프리셋·비용 등급)
+  // 릴레이 `/api/config`의 `company` 추가 필드(없는 구버전 API면 null → 프리셋 숨김·등급 배지 없음).
+  var TIER_LABEL = { free: '무료', paid: '유료' };
+
+  function companyConfig() {
+    var config = state.demo ? DEMO_CONFIG : state.config;
+    var company = config && config.company;
+    return company && Array.isArray(company.presets) && company.presets.length ? company : null;
+  }
+
+  function participantTierEntries() {
+    var company = companyConfig();
+    return company && Array.isArray(company.participant_tiers) ? company.participant_tiers : [];
+  }
+
+  function tierEntryOf(source) {
+    var entries = participantTierEntries();
+    for (var i = 0; i < entries.length; i += 1) {
+      if (entries[i] && entries[i].source === source) return entries[i];
+    }
+    return null;
+  }
+
+  function tierOf(source) {
+    var entry = tierEntryOf(source);
+    if (entry && (entry.tier === 'free' || entry.tier === 'paid')) return entry.tier;
+    var company = companyConfig();
+    var tier = company && company.tiers ? company.tiers[source] : null;
+    return tier === 'free' || tier === 'paid' ? tier : '';
+  }
+
+  function tierBadgeHtml(source) {
+    var tier = tierOf(source);
+    if (!tier) return '';
+    var entry = tierEntryOf(source);
+    var label = entry && entry.tier_label ? entry.tier_label : TIER_LABEL[tier];
+    return '<span class="tier-badge is-' + esc(tier) + '">' + esc(label) + '</span>';
+  }
+
+  // 담당·단계 칩에 쓸 참가자: 컴퍼니 메타데이터가 있으면 7명(제미나이 포함), 없으면 기존 토론 참가자.
+  // '함께 회의' 모드의 참가자·턴 수는 기존 `taskParticipants()`(debate_participants) 그대로입니다.
+  function taskActorKeys() {
+    var entries = participantTierEntries();
+    if (entries.length) {
+      return entries.map(function (entry) { return entry.source; }).filter(Boolean);
+    }
+    return taskParticipants();
+  }
+
   function taskParticipants() {
     var parts = participantsOf(state.config || DEMO_CONFIG);
     if (parts.length) return parts;
@@ -1296,6 +1416,142 @@
     return turns > 0 ? turns : 13;
   }
 
+  // 카테고리 칩 — 서버 `/api/config`의 task_categories를 따릅니다(구버전 응답이면 HTML의 기본 4개 유지).
+  function taskCategoryKeys() {
+    var config = state.demo ? DEMO_CONFIG : state.config;
+    return config && Array.isArray(config.task_categories) && config.task_categories.length
+      ? config.task_categories
+      : null;
+  }
+
+  function renderTaskCategories() {
+    var box = $('taskCategories');
+    if (!box) return;
+    var cats = taskCategoryKeys();
+    if (!cats) return; // 구버전 릴레이·미로드: HTML 기본 칩을 그대로 둡니다
+    if (state.task.category && cats.indexOf(state.task.category) === -1) state.task.category = '';
+    box.innerHTML = cats.map(function (cat) {
+      var active = cat === state.task.category;
+      return '<button type="button" class="chip' + (active ? ' is-active' : '') + '" data-category="' + esc(cat) +
+        '" role="radio" aria-checked="' + (active ? 'true' : 'false') + '">' + esc(cat) + '</button>';
+    }).join('');
+  }
+
+  function taskPresets() {
+    var company = companyConfig();
+    return company ? company.presets.filter(function (preset) { return preset && preset.id; }) : [];
+  }
+
+  function presetOf(id) {
+    var presets = taskPresets();
+    for (var i = 0; i < presets.length; i += 1) {
+      if (presets[i].id === id) return presets[i];
+    }
+    return null;
+  }
+
+  function presetFlowText(preset) {
+    var flow = (preset && preset.flow) || [];
+    return flow.map(function (step) {
+      if (!step || !step.source) return '';
+      var label = shortSpeakerOf(step.source) + (step.role ? ' ' + step.role : '');
+      return step.optional ? '(' + label + ' · 선택)' : label;
+    }).filter(Boolean).join(' → ');
+  }
+
+  function presetTierSummary(preset) {
+    var counts = { free: 0, paid: 0 };
+    ((preset && preset.steps) || []).forEach(function (key) {
+      var tier = tierOf(key);
+      if (tier) counts[tier] += 1;
+    });
+    var parts = [];
+    if (counts.paid) parts.push('유료 ' + counts.paid + '단계');
+    if (counts.free) parts.push('무료 ' + counts.free + '단계');
+    return parts.join(' · ');
+  }
+
+  function topicForTitle() {
+    var input = $('taskPrompt');
+    var prompt = input ? input.value.trim() : '';
+    if (!prompt) return '';
+    return prompt.split('\n')[0].trim().slice(0, 40);
+  }
+
+  function titleFromTemplate(preset) {
+    var template = preset && preset.title_template ? String(preset.title_template) : '';
+    if (!template) return '';
+    var topic = topicForTitle();
+    if (template.indexOf('{topic}') !== -1) {
+      if (!topic) return preset.label || template.replace(/\{topic\}\s*/, '').trim();
+      return template.replace(/\{topic\}/g, topic);
+    }
+    return template;
+  }
+
+  function syncPresetTitle() {
+    if (!state.task.titleAuto) return;
+    var preset = presetOf(state.task.preset);
+    var input = $('taskTitle');
+    if (!preset || !input) return;
+    input.value = titleFromTemplate(preset);
+  }
+
+  function renderTaskPresets() {
+    var field = $('taskPresetField');
+    if (!field) return;
+    var presets = taskPresets();
+    if (!presets.length) {
+      field.hidden = true;
+      $('taskPresets').innerHTML = '';
+      $('taskPresetHint').textContent = '';
+      return;
+    }
+    field.hidden = false;
+    $('taskPresets').innerHTML = presets.map(function (preset) {
+      var active = state.task.preset === preset.id;
+      var summary = presetTierSummary(preset);
+      return '<button type="button" class="preset-card' + (active ? ' is-active' : '') + '" data-preset="' + esc(preset.id) +
+        '" aria-pressed="' + (active ? 'true' : 'false') + '">' +
+        '<span class="preset-top"><span class="preset-title">' + esc(preset.label || preset.id) + '</span>' +
+          (summary ? '<span class="preset-tier">' + esc(summary) + '</span>' : '') + '</span>' +
+        (preset.description ? '<span class="preset-desc">' + esc(preset.description) + '</span>' : '') +
+        '<span class="preset-flow">' + esc(presetFlowText(preset)) + '</span>' +
+      '</button>';
+    }).join('');
+    $('taskPresetHint').textContent = state.task.preset
+      ? '프리셋을 채웠어요. 업무 내용(주제)만 바꿔도 됩니다. 다시 누르면 해제돼요.'
+      : '누르면 방식·카테고리·단계·제목 틀이 자동으로 채워져요.';
+  }
+
+  function applyTaskPreset(id) {
+    var preset = presetOf(id);
+    if (!preset) return;
+    var titleInput = $('taskTitle');
+    if (state.task.preset === id) {
+      // 다시 누르면 해제 — 자동으로 채운 제목도 비웁니다.
+      state.task.preset = '';
+      if (state.task.titleAuto && titleInput) titleInput.value = '';
+      state.task.titleAuto = false;
+      showTaskError('');
+      renderTaskSheet();
+      return;
+    }
+    state.task.preset = id;
+    state.task.mode = TASK_MODE_LABEL[preset.mode] ? preset.mode : 'pipeline';
+    var actors = taskActorKeys();
+    var steps = (preset.steps || []).filter(function (key) { return actors.indexOf(key) !== -1; });
+    if (steps.length >= 2) state.task.steps = steps.slice(0, 6);
+    var cats = taskCategoryKeys();
+    if (preset.category && (!cats || cats.indexOf(preset.category) !== -1)) state.task.category = preset.category;
+    if (titleInput) {
+      titleInput.value = titleFromTemplate(preset);
+      state.task.titleAuto = true;
+    }
+    showTaskError('');
+    renderTaskSheet();
+  }
+
   function showTaskError(message) {
     var node = $('taskError');
     if (!node) return;
@@ -1304,24 +1560,25 @@
   }
 
   function taskAssigneeHtml() {
-    return taskParticipants().map(function (key) {
+    return taskActorKeys().map(function (key) {
       var active = key === state.task.assignee;
       var role = TASK_ROLES[key] ? TASK_ROLES[key].compact : '';
       return '<button type="button" class="chip' + (active ? ' is-active' : '') + '" data-assignee="' + esc(key) +
         '" role="radio" aria-checked="' + (active ? 'true' : 'false') + '">' +
-        esc(shortSpeakerOf(key)) + (role ? ' <span class="chip-sub">' + esc(role) + '</span>' : '') + '</button>';
+        esc(shortSpeakerOf(key)) + (role ? ' <span class="chip-sub">' + esc(role) + '</span>' : '') +
+        tierBadgeHtml(key) + '</button>';
     }).join('');
   }
 
   function taskStepsPickHtml() {
     var steps = state.task.steps;
-    return taskParticipants().map(function (key) {
+    return taskActorKeys().map(function (key) {
       var pos = steps.indexOf(key);
       var active = pos !== -1;
       return '<button type="button" class="chip step-chip' + (active ? ' is-active' : '') + '" data-step="' + esc(key) +
         '" aria-pressed="' + (active ? 'true' : 'false') + '">' +
         (active ? '<span class="step-pos">' + (pos + 1) + '</span>' : '') +
-        esc(shortSpeakerOf(key)) + '</button>';
+        esc(shortSpeakerOf(key)) + tierBadgeHtml(key) + '</button>';
     }).join('');
   }
 
@@ -1334,6 +1591,7 @@
       return '<li class="step-item" data-key="' + esc(key) + '">' +
         '<span class="step-num">' + (index + 1) + '</span>' +
         '<span class="step-name">' + esc(name) + '</span>' +
+        tierBadgeHtml(key) +
         (role ? '<span class="step-role">' + esc(role) + '</span>' : '') +
         '<span class="step-ctrl">' +
           '<button type="button" class="step-btn" data-move="-1" data-index="' + index + '" aria-label="' + esc(name) + ' 앞으로"' + (index === 0 ? ' disabled' : '') + '>↑</button>' +
@@ -1346,6 +1604,7 @@
 
   function renderTaskSheet() {
     var task = state.task;
+    renderTaskPresets();
     var cats = $('taskCategories').querySelectorAll('.chip');
     for (var i = 0; i < cats.length; i += 1) {
       var active = cats[i].getAttribute('data-category') === task.category;
@@ -1365,8 +1624,10 @@
     $('taskAssignee').innerHTML = taskAssigneeHtml();
     var assignee = task.assignee;
     var aRole = TASK_ROLES[assignee] ? TASK_ROLES[assignee].mid : '';
+    var aTier = tierOf(assignee);
     $('taskAssigneeHint').textContent = assignee
-      ? '담당: ' + shortSpeakerOf(assignee) + (aRole ? ' (' + aRole + ')' : '') + ' — 바로 답해요.'
+      ? '담당: ' + shortSpeakerOf(assignee) + (aRole ? ' (' + aRole + ')' : '') +
+        (aTier ? ' · ' + TIER_LABEL[aTier] : '') + ' — 바로 답해요.'
       : '담당 AI를 골라 주세요.';
 
     $('taskStepsPick').innerHTML = taskStepsPickHtml();
@@ -1386,7 +1647,8 @@
   function openTaskSheet() {
     if (state.sheetOpen) return;
     // 참가자 구성이 바뀌어 기본 선택이 목록에 없으면 있는 참가자로 맞춥니다.
-    var parts = taskParticipants();
+    renderTaskCategories();
+    var parts = taskActorKeys();
     if (parts.length) {
       if (parts.indexOf(state.task.assignee) === -1) state.task.assignee = parts[0];
       state.task.steps = state.task.steps.filter(function (key) { return parts.indexOf(key) !== -1; });
@@ -1439,6 +1701,10 @@
 
   function resetTaskPrompt() {
     state.task.category = '';
+    state.task.preset = '';
+    state.task.titleAuto = false;
+    var title = $('taskTitle');
+    if (title) title.value = '';
     $('taskPrompt').value = '';
     autoGrow($('taskPrompt'));
   }
@@ -1469,6 +1735,8 @@
 
     var body = { prompt: prompt, mode: task.mode };
     if (task.category) body.category = task.category;
+    var title = $('taskTitle') ? $('taskTitle').value.trim() : '';
+    if (title) body.title = title;
     if (task.mode === 'single') body.assignee = task.assignee;
     if (task.mode === 'pipeline') body.steps = task.steps.slice();
 
@@ -1621,6 +1889,16 @@
         '<path d="M16 22.8l4 .8M32 22.8l-4 .8" stroke="#6b4708" stroke-width="1.6" stroke-linecap="round"/>' +
         '<circle cx="15" cy="31.5" r="1.9" fill="#f7a8c0" opacity=".65"/><circle cx="33" cy="31.5" r="1.9" fill="#f7a8c0" opacity=".65"/>' +
         '<path d="M20.5 32.5q3.5 2 6.5-.4" stroke="#6b4708" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '</svg>',
+    'gemini':
+      '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">' +
+        '<circle cx="24" cy="24" r="23" fill="#e6e9ff" stroke="#c3c9f2" stroke-width="1.5"/>' +
+        '<path d="M24 6.5l2 5.6 5.6 2-5.6 2-2 5.6-2-5.6-5.6-2 5.6-2z" fill="#9aa3f0" stroke="#5a63c4" stroke-width="1" stroke-linejoin="round"/>' +
+        '<circle cx="24" cy="27.5" r="13" fill="#f7f8ff" stroke="#5a63c4" stroke-width="1.8"/>' +
+        '<circle cx="19" cy="26.5" r="2.1" fill="#262b6e"/><circle cx="29" cy="26.5" r="2.1" fill="#262b6e"/>' +
+        '<circle cx="19.7" cy="25.8" r=".7" fill="#fff"/><circle cx="29.7" cy="25.8" r=".7" fill="#fff"/>' +
+        '<circle cx="15" cy="31.5" r="1.9" fill="#f7a8c0" opacity=".65"/><circle cx="33" cy="31.5" r="1.9" fill="#f7a8c0" opacity=".65"/>' +
+        '<path d="M21 32q3 2.2 6 0" stroke="#262b6e" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
       '</svg>',
     'gpt':
       '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">' +
@@ -2625,6 +2903,16 @@
       showTaskError('');
       renderTaskSheet();
     });
+    $('taskPresets').addEventListener('click', function (event) {
+      var card = event.target.closest('.preset-card');
+      if (!card) return;
+      applyTaskPreset(card.getAttribute('data-preset'));
+    });
+    $('taskTitle').addEventListener('input', function () {
+      // 사람이 직접 고치면 이후 프리셋 제목 미리보기가 덮어쓰지 않게 합니다.
+      state.task.titleAuto = false;
+      showTaskError('');
+    });
     $('taskModes').addEventListener('click', function (event) {
       var card = event.target.closest('.mode-card');
       if (!card) return;
@@ -2661,6 +2949,7 @@
     $('taskPrompt').addEventListener('input', function () {
       showTaskError('');
       autoGrow($('taskPrompt'));
+      syncPresetTitle();
     });
     $('taskSubmit').addEventListener('click', submitTask);
     document.addEventListener('keydown', function (event) {

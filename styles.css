@@ -20,6 +20,8 @@
   --grok-ink: #6b4708;
   --local: #ecf4d9;      /* 로컬: 왼쪽 연두 */
   --local-ink: #3d5a1e;
+  --gemini: #e6e9ff;     /* 제미나이(컴퍼니): 왼쪽 연보라빛 파랑 */
+  --gemini-ink: #353a8c;
   --accent: #16161a;
   --radius: 16px;
   --shadow: 0 1px 2px rgba(20, 20, 25, 0.06), 0 8px 24px rgba(20, 20, 25, 0.05);
@@ -224,6 +226,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .tag.gpt { background: var(--gpt); color: var(--gpt-ink); }
 .tag.grok { background: var(--grok); color: var(--grok-ink); }
 .tag.local { background: var(--local); color: var(--local-ink); }
+.tag.gemini { background: var(--gemini); color: var(--gemini-ink); }
 .tag.meeting { background: #f1efe8; color: #5c5a51; }
 
 .empty { color: var(--ink-faint); font-size: 13px; text-align: center; padding: 22px 8px; margin: 0; }
@@ -248,6 +251,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .avatar.gpt { background: var(--gpt); color: var(--gpt-ink); }
 .avatar.grok { background: var(--grok); color: var(--grok-ink); }
 .avatar.local { background: var(--local); color: var(--local-ink); }
+.avatar.gemini { background: var(--gemini); color: var(--gemini-ink); }
 .avatar.me { background: var(--me); color: #3a3000; }
 
 /* 보낸 시각 — 말풍선 바깥의 작은 회색 글자 */
@@ -279,6 +283,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .bubble.gpt { background: var(--gpt); color: var(--gpt-ink); border-bottom-left-radius: 5px; }
 .bubble.grok { background: var(--grok); color: var(--grok-ink); border-bottom-left-radius: 5px; }
 .bubble.local { background: var(--local); color: var(--local-ink); border-bottom-left-radius: 5px; }
+.bubble.gemini { background: var(--gemini); color: var(--gemini-ink); border-bottom-left-radius: 5px; }
 .bubble.wait { background: #efeee9; color: var(--ink-faint); font-style: italic; }
 
 .turn-badge {
@@ -427,6 +432,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; font-s
 .role-dot.gpt { background: #5b96cc; }
 .role-dot.grok { background: #c9962b; }
 .role-dot.local { background: #86a94e; }
+.role-dot.gemini { background: #6c7ae0; }
 .role-name { font-weight: 700; color: var(--ink); }
 .role-text { display: none; color: var(--ink-faint); }
 .role-mid { display: inline; }
@@ -952,6 +958,43 @@ body::before {
 .task-input { min-height: 76px; max-height: 30vh; resize: none; overflow-y: auto; }
 .chip-sub { font-size: 10px; font-weight: 600; opacity: 0.72; margin-left: 2px; }
 .chip.is-active .chip-sub { opacity: 0.85; }
+.step-pos {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 15px; height: 15px; border-radius: 999px; margin-right: 4px;
+  background: rgba(255, 255, 255, 0.22); font-size: 9.5px; font-weight: 800; line-height: 1;
+}
+
+/* 컴퍼니 비용 등급 배지(무료/유료) — 작고 가볍게, 칩·단계 목록 안에만 */
+.tier-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-left: 4px; padding: 0 5px; min-height: 16px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 800; line-height: 16px; letter-spacing: -0.02em;
+  white-space: nowrap; vertical-align: 1px;
+}
+.tier-badge.is-paid { background: #fde8e6; color: #8a2a24; box-shadow: inset 0 0 0 1px rgba(200, 80, 70, 0.22); }
+.tier-badge.is-free { background: #d9f2e3; color: #1c6b45; box-shadow: inset 0 0 0 1px rgba(67, 168, 120, 0.22); }
+.chip.is-active .tier-badge { background: rgba(255, 255, 255, 0.16); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28); }
+
+/* 컴퍼니 프리셋 카드 */
+.preset-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.preset-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  width: 100%; min-width: 0; text-align: left;
+  border: 1px solid var(--line); background-color: rgba(255, 255, 255, 0.72);
+  border-radius: 14px; padding: 9px 12px; color: var(--ink-soft);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.preset-top { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.preset-title { font-size: 13px; font-weight: 800; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.preset-tier { flex: none; margin-left: auto; font-size: 10px; font-weight: 700; color: var(--ink-faint); white-space: nowrap; }
+.preset-desc { font-size: 11.5px; color: var(--ink-faint); line-height: 1.4; overflow-wrap: anywhere; }
+.preset-flow { font-size: 11px; color: var(--ink-soft); line-height: 1.4; overflow-wrap: anywhere; }
+.preset-card.is-active { background-color: var(--ink); border-color: var(--ink); }
+.preset-card.is-active .preset-title { color: #fff; }
+.preset-card.is-active .preset-desc, .preset-card.is-active .preset-flow, .preset-card.is-active .preset-tier { color: #c9cad6; }
+
+.task-title-input { min-height: 44px; height: 44px; resize: none; padding: 10px 13px; font-size: 13.5px; }
 
 .mode-cards { display: flex; flex-direction: column; gap: 8px; }
 .mode-card {
