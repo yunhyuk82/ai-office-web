@@ -17,9 +17,15 @@
   <meta name="apple-mobile-web-app-title" content="비서실" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="application-name" content="AI 비서실" />
+  <!-- Pretendard(가변, 동적 서브셋) — CDN이 막히면 아래 font-family의 시스템 폰트로 자연스럽게 대체됩니다. -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css"
+        media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- neaticons 무료 201종(rounded-stroke, currentColor) 중 30종 — 인라인 심볼 스프라이트 -->
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5V19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M5 12H19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6L18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><g transform="translate(0 0.03)"><path d="M4.5 12.25L8.4 16.15C9.17 16.92 9.83 16.92 10.6 16.15L19.5 7.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M7.75 11.75L9.92 13.92C10.5 14.5 11 14.5 11.58 13.92L16.25 9.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></symbol><symbol id="i-alert-triangle" viewBox="0 0 24 24"><g transform="translate(0 -0.18)"><path d="M9.75 6.91C11.32 4.17 12.68 4.17 14.25 6.91L19.26 15.6C20.83 18.33 20.15 19.5 17 19.5L7 19.5C3.85 19.5 3.17 18.33 4.74 15.6L9.75 6.91Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M12 9V13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="12" cy="16.25" r="1" fill="currentColor"/></g></symbol><symbol id="i-message-circle" viewBox="0 0 24 24"><g transform="translate(-0.05 0)"><path d="M12 3.25A8.75 8.75 0 1 1 7.9 19.7L3.5 20.5L4.3 16.1A8.75 8.75 0 0 1 12 3.25Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-users" viewBox="0 0 24 24"><g transform="translate(-0.25 -0.88)"><path d="M3 18.35C3 16.49 5.4 15.25 9 15.25C12.6 15.25 15 16.49 15 18.35V19.25C15 19.8 14.55 20.25 14 20.25H4C3.45 20.25 3 19.8 3 19.25Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="9" cy="8.75" r="3.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M14.98 5.8A3 3 0 0 1 14.98 11.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M17.25 14.5C19.75 14.6 21.5 16.2 21.5 18.25V19.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-user" viewBox="0 0 24 24"><g transform="translate(0 -0.38)"><path d="M4.75 18.72C4.75 16.49 7.65 15 12 15C16.35 15 19.25 16.49 19.25 18.72V19.8C19.25 20.46 18.71 21 18.05 21H5.95C5.29 21 4.75 20.46 4.75 19.8Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="12" cy="7.75" r="4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-lightning" viewBox="0 0 24 24"><path d="M15.43 5.44C16.11 2.91 15.61 2.62 13.76 4.47L5.8 12.43C4.94 13.28 5.09 13.65 6.3 13.65L8.77 13.65C9.55 13.65 9.8 13.97 9.6 14.73L8.57 18.56C7.89 21.09 8.39 21.38 10.24 19.53L18.2 11.57C19.06 10.72 18.91 10.35 17.7 10.35L15.23 10.35C14.45 10.35 14.2 10.03 14.4 9.27L15.43 5.44Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M9.5 7H7.75A5 5 0 0 0 7.75 17H9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M14.5 7H16.25A5 5 0 0 1 16.25 17H14.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M8 12H16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6H20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M9 12H20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M9 18H20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="4.5" cy="6" r="1.25" fill="currentColor"/><circle cx="4.5" cy="12" r="1.25" fill="currentColor"/><circle cx="4.5" cy="18" r="1.25" fill="currentColor"/></symbol><symbol id="i-sparkles" viewBox="0 0 24 24"><g transform="translate(0.32 0.17)"><path d="M9.64 6.64C9.89 6.02 10.11 6.02 10.36 6.64L11.98 10.6C12.06 10.81 12.19 10.94 12.4 11.02L16.36 12.64C16.98 12.89 16.98 13.11 16.36 13.36L12.4 14.98C12.19 15.06 12.06 15.19 11.98 15.4L10.36 19.36C10.11 19.98 9.89 19.98 9.64 19.36L8.02 15.4C7.94 15.19 7.81 15.06 7.6 14.98L3.64 13.36C3.02 13.11 3.02 12.89 3.64 12.64L7.6 11.02C7.81 10.94 7.94 10.81 8.02 10.6L9.64 6.64Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M18.23 3.4C18.42 2.94 18.58 2.94 18.77 3.4L19.18 4.4C19.26 4.61 19.39 4.74 19.6 4.82L20.6 5.23C21.05 5.42 21.05 5.58 20.6 5.77L19.6 6.18C19.39 6.26 19.26 6.39 19.18 6.6L18.77 7.6C18.58 8.05 18.42 8.05 18.23 7.6L17.82 6.6C17.74 6.39 17.61 6.26 17.4 6.18L16.4 5.77C15.95 5.58 15.95 5.42 16.4 5.23L17.4 4.82C17.61 4.74 17.74 4.61 17.82 4.4L18.23 3.4Z" fill="currentColor"/></g></symbol><symbol id="i-undo" viewBox="0 0 24 24"><g transform="translate(-0.32 -0.25)"><path d="M4.66 9H14.5A5.5 5.5 0 0 1 14.5 20H10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M8.5 13.5L5.38 10.38C4.41 9.41 4.41 8.59 5.38 7.62L8.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-send" viewBox="0 0 24 24"><g transform="translate(-0.55 0.55)"><path d="M19.54 6.5C20.56 4.05 19.95 3.44 17.5 4.46L7.41 8.66C4.32 9.95 4.33 11.03 7.43 12.27L10.03 13.31C10.36 13.44 10.56 13.64 10.69 13.97L11.73 16.57C12.97 19.67 14.05 19.68 15.34 16.59L19.54 6.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M11.25 12.75L15.5 8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M12 7L12 11.56C12 11.87 12.11 12.07 12.37 12.23L15.25 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></symbol><symbol id="i-briefcase" viewBox="0 0 24 24"><g transform="translate(0 -0.5)"><path d="M2.75 12.3C2.75 9.12 4.12 7.75 7.3 7.75L16.7 7.75C19.89 7.75 21.25 9.12 21.25 12.3L21.25 16.2C21.25 19.39 19.89 20.75 16.7 20.75L7.3 20.75C4.12 20.75 2.75 19.39 2.75 16.2L2.75 12.3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M8.75 7.75L8.75 5.55C8.75 4.64 9.14 4.25 10.05 4.25L13.95 4.25C14.86 4.25 15.25 4.64 15.25 5.55L15.25 7.75" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M2.75 13.25H10.25M13.75 13.25H21.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M10.25 12.53C10.25 11.98 10.48 11.75 11.03 11.75L12.97 11.75C13.52 11.75 13.75 11.98 13.75 12.53L13.75 13.97C13.75 14.52 13.52 14.75 12.97 14.75L11.03 14.75C10.48 14.75 10.25 14.52 10.25 13.97L10.25 12.53Z" fill="currentColor"/></g></symbol><symbol id="i-bot" viewBox="0 0 24 24"><g transform="translate(0 0.5)"><path d="M4.25 11.8C4.25 8.62 5.62 7.25 8.8 7.25L15.2 7.25C18.39 7.25 19.75 8.62 19.75 11.8L19.75 15.2C19.75 18.39 18.39 19.75 15.2 19.75L8.8 19.75C5.62 19.75 4.25 18.39 4.25 15.2L4.25 11.8Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M12 5V7.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="12" cy="3.75" r="1.25" fill="currentColor"/><circle cx="9" cy="12.25" r="1.1" fill="currentColor"/><circle cx="15" cy="12.25" r="1.1" fill="currentColor"/><path d="M10 16H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-sticky-note" viewBox="0 0 24 24"><path d="M3.75 8.3C3.75 5.12 5.12 3.75 8.3 3.75L15.7 3.75C18.89 3.75 20.25 5.12 20.25 8.3L20.25 14.18C20.25 14.4 20.18 14.57 20.02 14.73L14.73 20.02C14.57 20.18 14.4 20.25 14.18 20.25L8.3 20.25C5.12 20.25 3.75 18.89 3.75 15.7L3.75 8.3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M20.25 13.5L15.45 13.5C14.09 13.5 13.5 14.09 13.5 15.45L13.5 20.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10"/></symbol><symbol id="i-file-text" viewBox="0 0 24 24"><path d="M4.75 7.3C4.75 4.12 6.12 2.75 9.3 2.75L13.18 2.75C13.4 2.75 13.57 2.82 13.73 2.98L19.02 8.27C19.18 8.43 19.25 8.6 19.25 8.82L19.25 16.7C19.25 19.89 17.89 21.25 14.7 21.25L9.3 21.25C6.12 21.25 4.75 19.89 4.75 16.7L4.75 7.3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M12.5 2.75L12.5 7.55C12.5 8.91 13.09 9.5 14.45 9.5L19.25 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M8.25 13.5H15.75" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M8.25 17.25H12.75" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></symbol><symbol id="i-info-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M12 11V16.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="12" cy="7.75" r="1" fill="currentColor"/></symbol><symbol id="i-help-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M9.5 9.25A2.5 2.5 0 1 1 12.9 11.55C12.35 11.8 12 12.35 12 12.95V13.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="12" cy="16.75" r="1" fill="currentColor"/></symbol><symbol id="i-chevron-down" viewBox="0 0 24 24"><g transform="translate(0 0.32)"><path d="M18 9L13.38 13.62C12.41 14.59 11.59 14.59 10.62 13.62L6 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-chevron-right" viewBox="0 0 24 24"><g transform="translate(0.32 0)"><path d="M9 6L13.62 10.62C14.59 11.59 14.59 12.41 13.62 13.38L9 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-chevron-left" viewBox="0 0 24 24"><g transform="translate(-0.32 0)"><path d="M15 18L10.38 13.38C9.41 12.41 9.41 11.59 10.38 10.62L15 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-chevron-up" viewBox="0 0 24 24"><g transform="translate(0 -0.32)"><path d="M6 15L10.62 10.38C11.59 9.41 12.41 9.41 13.38 10.38L18 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-arrow-left" viewBox="0 0 24 24"><g transform="translate(-0.32 0)"><path d="M19.5 12L5.16 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M10.5 18L5.88 13.38C4.91 12.41 4.91 11.59 5.88 10.62L10.5 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-arrow-right" viewBox="0 0 24 24"><g transform="translate(0.32 0)"><path d="M4.5 12L18.84 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M13.5 6L18.12 10.62C19.09 11.59 19.09 12.41 18.12 13.38L13.5 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-user-group" viewBox="0 0 24 24"><g transform="translate(0 -0.88)"><path d="M7.25 18.73C7.25 17.24 9.15 16.25 12 16.25C14.85 16.25 16.75 17.24 16.75 18.73V19.25C16.75 19.8 16.3 20.25 15.75 20.25H8.25C7.7 20.25 7.25 19.8 7.25 19.25Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="12" cy="10.5" r="2.75" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="19.25" cy="7.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M17.5 12.5H18.5C20.1 12.5 21.25 13.8 21.25 15.75V20.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="4.75" cy="7.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M6.5 12.5H5.5C3.9 12.5 2.75 13.8 2.75 15.75V20.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><g transform="translate(0.03 0.35)"><path d="M19.05 14.56A7.5 7.5 0 1 1 17.3 6.7L18.96 8.36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M19.43 3.82L19.43 6.87C19.43 8.23 18.84 8.82 17.48 8.82L14.43 8.82" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></g></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><circle cx="15.5" cy="6" r="2.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="8.5" cy="12" r="2.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><circle cx="14.5" cy="18" r="2.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M3.75 6H13.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M17.75 6H20.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M3.75 12H6.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M10.75 12H20.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M3.75 18H12.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/><path d="M16.75 18H20.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"/></symbol></svg>
   <div class="shell">
     <header class="topbar">
       <div class="brand">
@@ -34,7 +40,9 @@
     </header>
 
     <div class="demo-banner" id="demoBanner" hidden>
-      미리보기 모드 · 실제 로그인/전송 없이 화면만 확인합니다 (<code>?demo=1</code>)
+      <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-info-circle"></use></svg>
+      <span class="demo-banner-text">미리보기 모드 · 실제 로그인·전송 없이 화면만 봅니다</span>
+      <code>?demo=1</code>
     </div>
 
     <!-- 로그인 게이트 -->
@@ -58,41 +66,52 @@
     <main class="app" id="appScreen" hidden>
       <div class="tabs">
         <div class="tabs-tablist" role="tablist" aria-label="비서실 화면">
-          <button type="button" class="tab is-active" id="tabOrder" role="tab"
+          <span class="tab-indicator" id="tabIndicator" aria-hidden="true"></span>
+          <button type="button" class="tab is-active" id="tabOrder" role="tab" tabindex="0"
                   aria-selected="true" aria-controls="panelOrder" data-tab="order">
-            비서실 지시
+            <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-sticky-note"></use></svg>
+            <span>비서실 지시</span>
           </button>
-          <button type="button" class="tab" id="tabRoom" role="tab"
+          <button type="button" class="tab" id="tabRoom" role="tab" tabindex="-1"
                   aria-selected="false" aria-controls="panelRoom" data-tab="room">
-            에이전트 채팅방
+            <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-message-circle"></use></svg>
+            <span>에이전트 채팅방</span>
           </button>
         </div>
-        <button type="button" class="new-task-btn" id="newTaskBtn" aria-haspopup="dialog" aria-controls="taskSheet">＋ 신규 업무</button>
+        <button type="button" class="new-task-btn" id="newTaskBtn" aria-haspopup="dialog" aria-controls="taskSheet">
+          <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>
+          <span>신규 업무</span>
+        </button>
       </div>
 
-      <!-- 참가자 역할 줄: 사용량 위젯 바로 위, 두 탭 공통(상단 고정) -->
+      <!-- 참가자 역할 줄: 두 탭 공통(상단 고정) -->
       <div class="roles" id="rolesBar" hidden></div>
 
       <!-- 탭 1: 비서실 지시 -->
-      <section class="panel" id="panelOrder" role="tabpanel" aria-labelledby="tabOrder">
-        <div class="field">
-          <span class="field-label">대상</span>
-          <div class="chips" id="targetChips" role="radiogroup" aria-label="답할 대상">
-            <button type="button" class="chip is-active" data-target="muse" role="radio" aria-checked="true">메타 뮤즈</button>
-            <button type="button" class="chip" data-target="pickle" role="radio" aria-checked="false">피클AI</button>
+      <section class="panel panel-order" id="panelOrder" role="tabpanel" aria-labelledby="tabOrder">
+        <div class="order-compose">
+          <div class="field">
+            <span class="field-label">대상</span>
+            <div class="chips" id="targetChips" role="radiogroup" aria-label="답할 대상">
+              <button type="button" class="chip is-active" data-target="muse" role="radio" aria-checked="true">메타 뮤즈</button>
+              <button type="button" class="chip" data-target="pickle" role="radio" aria-checked="false">피클AI</button>
+            </div>
+            <p class="hint" id="targetHint">한 번 묻고 한 번 답해요. 메타 뮤즈가 답합니다.</p>
           </div>
-          <p class="hint" id="targetHint">한 번 묻고 한 번 답해요. 메타 뮤즈가 답합니다.</p>
-        </div>
 
-        <label class="field" for="orderInput">
-          <span class="field-label">지시</span>
-          <textarea id="orderInput" class="input" rows="4"
-                    placeholder="메타 뮤즈에게 물어볼 내용을 적어 주세요"></textarea>
-        </label>
+          <label class="field" for="orderInput">
+            <span class="field-label">지시</span>
+            <textarea id="orderInput" class="input" rows="4"
+                      placeholder="메타 뮤즈에게 물어볼 내용을 적어 주세요"></textarea>
+          </label>
 
-        <div class="send-row">
-          <span class="status" id="orderStatus" aria-live="polite">대기 중</span>
-          <button type="button" class="primary-btn" id="orderSend">보내기</button>
+          <div class="send-row">
+            <span class="status" id="orderStatus" aria-live="polite">대기 중</span>
+            <button type="button" class="primary-btn" id="orderSend">
+              <span class="btn-label">질문 보내기</span>
+              <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-send"></use></svg>
+            </button>
+          </div>
         </div>
 
         <div class="thread" id="orderThread" aria-live="polite">
@@ -102,160 +121,205 @@
 
       <!-- 탭 2: 에이전트 채팅방 -->
       <section class="panel panel-room" id="panelRoom" role="tabpanel" aria-labelledby="tabRoom" hidden>
-        <!-- 작업실 상태 보드(2단계) — 6명 캐릭터 상태 배지 · 진행 중 업무 요약 -->
-        <section class="board" id="boardPanel" aria-label="작업실 상태 보드" hidden>
-          <div class="board-head">
+        <div class="room-rail">
+          <!-- 작업실 상태 보드(2단계) — 1줄 요약 바: 6명 상태 점 + 요약 + 자세히(시트) -->
+          <section class="board" id="boardPanel" aria-label="작업실 상태 보드" hidden>
             <button type="button" class="board-summary" id="boardSummary" aria-haspopup="dialog" aria-controls="boardSheet">
-              <span class="board-title"><i class="board-title-dot" aria-hidden="true"></i>작업실 상태</span>
+              <span class="board-strip" id="boardStrip" role="img" aria-label="AI 6명 상태"></span>
               <span class="board-line" id="boardLine">불러오는 중…</span>
+              <span class="board-alert" id="boardAlert" role="status" hidden></span>
+              <svg class="ico board-chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"></use></svg>
             </button>
-            <span class="board-alert" id="boardAlert" role="status" hidden></span>
-            <button type="button" class="board-more" id="boardMore" aria-haspopup="dialog" aria-controls="boardSheet" aria-label="작업실 상태 보드 자세히 보기"><span class="board-more-full">자세히 </span>›</button>
-          </div>
-          <div class="board-strip" id="boardStrip" role="group" aria-label="AI 6명 상태"></div>
-        </section>
+          </section>
 
-        <!-- 아주 작은 화면(높이 700px 이하): 보드 대신 떠 있는 상태 버튼(방 안 오른쪽 위) -->
-        <button type="button" class="board-fab" id="boardFab" aria-haspopup="dialog" aria-controls="boardSheet" aria-label="작업실 상태 보드 열기" hidden>
-          <span class="board-fab-avatars" id="boardFabAvatars" aria-hidden="true"></span>
-          <span class="board-fab-label" aria-hidden="true">작업실</span>
-        </button>
+          <!-- 아주 작은 화면(높이 700px 이하): 보드 대신 떠 있는 상태 버튼 -->
+          <button type="button" class="board-fab" id="boardFab" aria-haspopup="dialog" aria-controls="boardSheet" aria-label="작업실 상태 보드 열기" hidden>
+            <span class="board-fab-avatars" id="boardFabAvatars" aria-hidden="true"></span>
+            <span class="board-fab-label" aria-hidden="true">작업실</span>
+          </button>
 
-        <details class="usage" id="usagePanel">
-          <summary>
-            <span class="usage-top">
+          <!-- API 사용량: 1줄 요약(탭 → 사용량 시트) -->
+          <div class="usage" id="usagePanel">
+            <button type="button" class="usage-btn" id="usageBtn" aria-haspopup="dialog" aria-controls="usageSheet" aria-expanded="false">
               <span class="usage-head">
                 <span class="usage-title">이번 달</span>
                 <span class="usage-amount" id="usageAmount">불러오는 중…</span>
               </span>
-              <span class="usage-mini" id="usageMini" aria-hidden="true">
-                <i id="usageMiniFill"></i>
-              </span>
-              <span class="usage-chev" aria-hidden="true">›</span>
-            </span>
-            <span class="usage-chips" id="usageChips" hidden></span>
-          </summary>
-          <div class="usage-body" id="usageBody">
-            <p class="empty">사용량을 불러오는 중이에요.</p>
+              <span class="usage-mini" id="usageMini" aria-hidden="true"><i id="usageMiniFill"></i></span>
+              <svg class="ico usage-chev" aria-hidden="true" focusable="false"><use href="#i-chevron-down"></use></svg>
+            </button>
           </div>
-        </details>
+
+          <!-- 데스크톱 2컬럼: 왼쪽 레일의 신규 업무 바로가기 -->
+          <button type="button" class="rail-newtask" id="railNewTask">
+            <span class="rail-newtask-ico" aria-hidden="true"><svg class="ico"><use href="#i-plus"></use></svg></span>
+            <span class="rail-newtask-text"><b>신규 업무</b><small>한 명 · 이어받기 · 함께 회의</small></span>
+          </button>
+        </div>
 
         <div class="room-scroll" id="roomScroll">
           <div class="feed" id="roomFeed" aria-live="polite">
-            <p class="empty">아직 대화가 없어요. 위의 ＋ 신규 업무로 시작하거나 아래에서 질문해 보세요.</p>
+            <p class="empty">아직 대화가 없어요. 위의 신규 업무로 시작하거나 아래에서 질문해 보세요.</p>
           </div>
         </div>
 
         <div class="composer">
-          <div class="mode-row" role="radiogroup" aria-label="보내기 방식">
-            <button type="button" class="mode is-active" id="modeSingle" data-mode="single" role="radio" aria-checked="false">💬 1회 질문</button>
-            <button type="button" class="mode" id="modeMeeting" data-mode="meeting" role="radio" aria-checked="true">🤝 자동 회의</button>
-          </div>
-          <div class="turn-row" id="turnRow">
-            <span class="turn-label">턴 수</span>
-            <div class="pills" id="turnPills">
-              <button type="button" class="pill is-active" data-turns="4">4턴</button>
-              <button type="button" class="pill" data-turns="6">6턴</button>
-              <button type="button" class="pill" data-turns="8">8턴</button>
+          <div class="composer-bar">
+            <div class="seg" id="modeSeg" role="radiogroup" aria-label="보내기 방식">
+              <button type="button" class="mode" id="modeSingle" data-mode="single" role="radio" aria-checked="false">
+                <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-lightning"></use></svg><span>한 명</span>
+              </button>
+              <button type="button" class="mode is-active" id="modeMeeting" data-mode="meeting" role="radio" aria-checked="true">
+                <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-users"></use></svg><span>함께 회의</span>
+              </button>
+            </div>
+            <div class="turn-row" id="turnRow">
+              <div class="pills" id="turnPills" role="group" aria-label="턴 수">
+                <button type="button" class="pill is-active" data-turns="4" aria-pressed="true">4턴</button>
+                <button type="button" class="pill" data-turns="6" aria-pressed="false">6턴</button>
+                <button type="button" class="pill" data-turns="8" aria-pressed="false">8턴</button>
+              </div>
             </div>
           </div>
-          <p class="hint" id="modeHint"></p>
 
           <div class="composer-input">
-            <textarea id="roomInput" class="input" rows="4" placeholder="회의로 이어갈 주제를 적어 주세요"></textarea>
-            <button type="button" class="primary-btn send-btn" id="roomSend" aria-label="보내기">보내기</button>
+            <textarea id="roomInput" class="input" rows="2" aria-label="보낼 내용"
+                      placeholder="회의로 이어갈 주제를 적어 주세요"></textarea>
+            <button type="button" class="primary-btn send-btn" id="roomSend">
+              <span class="btn-label" id="roomSendLabel">회의 시작</span>
+              <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-send"></use></svg>
+            </button>
           </div>
           <div class="status-row">
             <span class="status" id="roomStatus" aria-live="polite">불러오는 중…</span>
             <div class="arrange">
-              <button type="button" class="ghost-btn" id="arrangeBtn">정리</button>
-              <button type="button" class="ghost-btn" id="restoreBtn" hidden>되돌리기</button>
+              <button type="button" class="ghost-btn tool-btn" id="arrangeBtn" aria-label="화면에서 오래된 대화 접기">
+                <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-sparkles"></use></svg><span>정리</span>
+              </button>
+              <button type="button" class="ghost-btn tool-btn" id="restoreBtn" hidden aria-label="접은 대화 다시 펼치기">
+                <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-undo"></use></svg><span>되돌리기</span>
+              </button>
             </div>
           </div>
-          <p class="hint tiny">정리·되돌리기는 이 화면에서만 동작해요. 서버 기록은 지우지 않습니다.</p>
         </div>
       </section>
     </main>
   </div>
 
-  <!-- 신규 업무 시트(모달) — 1단계: 카테고리 · 업무 내용 · 3모드 -->
+  <!-- 신규 업무 시트(모달) — 3단계 스텝 폼: ① 무엇을 ② 어떻게 ③ 자세히 -->
   <div class="sheet-backdrop" id="taskBackdrop" hidden></div>
-  <section class="sheet" id="taskSheet" role="dialog" aria-modal="true" aria-labelledby="taskSheetTitle" hidden>
+  <section class="sheet task-sheet" id="taskSheet" role="dialog" aria-modal="true" aria-labelledby="taskSheetTitle" hidden>
     <div class="sheet-grab" aria-hidden="true"></div>
     <div class="sheet-head">
       <h2 class="sheet-title" id="taskSheetTitle">신규 업무</h2>
-      <button type="button" class="sheet-close" id="taskClose" aria-label="닫기">×</button>
+      <button type="button" class="sheet-close" id="taskClose" aria-label="닫기">
+        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg>
+      </button>
     </div>
-    <div class="sheet-body">
-      <!-- 컴퍼니 프리셋 (릴레이 /api/config의 company.presets가 있을 때만 보임) -->
-      <div class="field" id="taskPresetField" hidden>
-        <span class="field-label">컴퍼니 프리셋 <span class="field-optional">선택</span></span>
-        <div class="preset-list" id="taskPresets" role="group" aria-label="컴퍼니 프리셋"></div>
-        <p class="hint" id="taskPresetHint"></p>
+
+    <div class="stepper" id="taskStepper" role="tablist" aria-label="신규 업무 단계">
+      <button type="button" class="step-tab is-active" data-step="1" role="tab" id="taskTab1" aria-selected="true" aria-controls="taskStep1">
+        <span class="step-tab-num">1</span><span class="step-tab-label">무엇을</span>
+      </button>
+      <span class="step-line" aria-hidden="true"></span>
+      <button type="button" class="step-tab" data-step="2" role="tab" id="taskTab2" aria-selected="false" aria-controls="taskStep2" tabindex="-1">
+        <span class="step-tab-num">2</span><span class="step-tab-label">어떻게</span>
+      </button>
+      <span class="step-line" aria-hidden="true"></span>
+      <button type="button" class="step-tab" data-step="3" role="tab" id="taskTab3" aria-selected="false" aria-controls="taskStep3" tabindex="-1">
+        <span class="step-tab-num">3</span><span class="step-tab-label">자세히</span>
+      </button>
+    </div>
+
+    <div class="sheet-body task-body">
+      <!-- 1단계: 무엇을 -->
+      <div class="task-step" id="taskStep1" role="tabpanel" aria-labelledby="taskTab1">
+        <label class="field" for="taskPrompt">
+          <span class="field-label">업무 내용</span>
+          <textarea id="taskPrompt" class="input task-input" rows="4"
+                    placeholder="예: 다음 주에 올릴 겨울 방수 매트 비교 글 초안을 써 줘"></textarea>
+        </label>
+        <p class="hint">무엇을 맡길지 적어 주세요. 다음 단계에서 <b>한 명 · 이어받기 · 함께 회의</b> 중 방식을 고릅니다.</p>
       </div>
 
-      <div class="field">
-        <span class="field-label">카테고리 <span class="field-optional">선택</span></span>
-        <div class="chips" id="taskCategories" role="radiogroup" aria-label="카테고리">
-          <button type="button" class="chip" data-category="개발" role="radio" aria-checked="false">개발</button>
-          <button type="button" class="chip" data-category="마케팅" role="radio" aria-checked="false">마케팅</button>
-          <button type="button" class="chip" data-category="영업" role="radio" aria-checked="false">영업</button>
-          <button type="button" class="chip" data-category="기타" role="radio" aria-checked="false">기타</button>
+      <!-- 2단계: 어떻게 -->
+      <div class="task-step" id="taskStep2" role="tabpanel" aria-labelledby="taskTab2" hidden>
+        <div class="field">
+          <span class="field-label">업무 방식</span>
+          <div class="mode-cards" id="taskModes" role="radiogroup" aria-label="업무 방식">
+            <button type="button" class="mode-card is-active" data-mode="single" role="radio" aria-checked="true">
+              <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-lightning"></use></svg>
+              <span class="mode-card-title">한 명</span>
+              <span class="mode-card-desc">한 명이 바로 답해요</span>
+            </button>
+            <button type="button" class="mode-card" data-mode="pipeline" role="radio" aria-checked="false">
+              <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-link"></use></svg>
+              <span class="mode-card-title">이어받기</span>
+              <span class="mode-card-desc">2~6명이 순서대로</span>
+            </button>
+            <button type="button" class="mode-card" data-mode="debate" role="radio" aria-checked="false">
+              <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-users"></use></svg>
+              <span class="mode-card-title">함께 회의</span>
+              <span class="mode-card-desc" id="taskDebateDesc">6명이 13턴으로 토론</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field task-panel" id="taskSinglePanel">
+          <span class="field-label">담당 AI</span>
+          <div class="chips" id="taskAssignee" role="radiogroup" aria-label="담당 AI"></div>
+          <p class="hint" id="taskAssigneeHint"></p>
+        </div>
+
+        <div class="field task-panel" id="taskPipelinePanel" hidden>
+          <span class="field-label">순서 <span class="field-optional">2~6명</span></span>
+          <div class="chips" id="taskStepsPick" role="group" aria-label="단계에 넣을 AI"></div>
+          <ol class="step-list" id="taskStepList"></ol>
+          <p class="hint" id="taskPipelineHint"></p>
+        </div>
+
+        <div class="field task-panel" id="taskDebatePanel" hidden>
+          <p class="hint" id="taskDebateHint"></p>
         </div>
       </div>
 
-      <label class="field" for="taskTitle">
-        <span class="field-label">제목 <span class="field-optional">선택</span></span>
-        <input id="taskTitle" class="input task-title-input" type="text" maxlength="200"
-               placeholder="비우면 업무 내용 첫 줄로 정해요" autocomplete="off" />
-      </label>
-
-      <label class="field" for="taskPrompt">
-        <span class="field-label">업무 내용</span>
-        <textarea id="taskPrompt" class="input task-input" rows="3"
-                  placeholder="예: 다음 주에 올릴 겨울 방수 매트 비교 글 초안을 써 줘"></textarea>
-      </label>
-
-      <div class="field">
-        <span class="field-label">업무 방식</span>
-        <div class="mode-cards" id="taskModes" role="radiogroup" aria-label="업무 방식">
-          <button type="button" class="mode-card is-active" data-mode="single" role="radio" aria-checked="true">
-            <span class="mode-card-title">한 명에게 <em class="mode-tag">추천 · 빠름</em></span>
-            <span class="mode-card-desc">담당 AI 1명이 바로 답해요</span>
-          </button>
-          <button type="button" class="mode-card" data-mode="pipeline" role="radio" aria-checked="false">
-            <span class="mode-card-title">나눠서 이어받기</span>
-            <span class="mode-card-desc">2~6명이 순서대로 이어서 처리해요</span>
-          </button>
-          <button type="button" class="mode-card" data-mode="debate" role="radio" aria-checked="false">
-            <span class="mode-card-title">함께 회의</span>
-            <span class="mode-card-desc" id="taskDebateDesc">6명이 13턴으로 토론하고 요약해요</span>
-          </button>
+      <!-- 3단계: 자세히 -->
+      <div class="task-step" id="taskStep3" role="tabpanel" aria-labelledby="taskTab3" hidden>
+        <div class="field" id="taskPresetField" hidden>
+          <span class="field-label">컴퍼니 프리셋 <span class="field-optional">선택</span></span>
+          <div class="preset-list" id="taskPresets" role="group" aria-label="컴퍼니 프리셋"></div>
+          <p class="hint" id="taskPresetHint"></p>
         </div>
-      </div>
 
-      <div class="field task-panel" id="taskSinglePanel">
-        <span class="field-label">담당 AI</span>
-        <div class="chips" id="taskAssignee" role="radiogroup" aria-label="담당 AI"></div>
-        <p class="hint" id="taskAssigneeHint"></p>
-      </div>
+        <div class="field">
+          <span class="field-label">카테고리 <span class="field-optional">선택</span></span>
+          <div class="chips" id="taskCategories" role="radiogroup" aria-label="카테고리">
+            <button type="button" class="chip" data-category="개발" role="radio" aria-checked="false">개발</button>
+            <button type="button" class="chip" data-category="마케팅" role="radio" aria-checked="false">마케팅</button>
+            <button type="button" class="chip" data-category="영업" role="radio" aria-checked="false">영업</button>
+            <button type="button" class="chip" data-category="기타" role="radio" aria-checked="false">기타</button>
+          </div>
+        </div>
 
-      <div class="field task-panel" id="taskPipelinePanel" hidden>
-        <span class="field-label">순서 <span class="field-optional">2~6명</span></span>
-        <div class="chips" id="taskStepsPick" role="group" aria-label="단계에 넣을 AI"></div>
-        <ol class="step-list" id="taskStepList"></ol>
-        <p class="hint" id="taskPipelineHint"></p>
-      </div>
-
-      <div class="field task-panel" id="taskDebatePanel" hidden>
-        <p class="hint" id="taskDebateHint"></p>
+        <label class="field" for="taskTitle">
+          <span class="field-label">제목 <span class="field-optional">선택</span></span>
+          <input id="taskTitle" class="input task-title-input" type="text" maxlength="200"
+                 placeholder="비우면 업무 내용 첫 줄로 정해요" autocomplete="off" />
+        </label>
       </div>
 
       <p class="sheet-error" id="taskError" role="alert" hidden></p>
     </div>
+
     <div class="sheet-foot">
       <button type="button" class="ghost-btn sheet-cancel" id="taskCancel">취소</button>
-      <button type="button" class="primary-btn sheet-submit" id="taskSubmit">업무 시작</button>
+      <button type="button" class="ghost-btn sheet-prev" id="taskPrev" hidden>
+        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-arrow-left"></use></svg><span>이전</span>
+      </button>
+      <button type="button" class="primary-btn sheet-submit" id="taskSubmit">
+        <span id="taskSubmitLabel">다음</span>
+        <svg class="ico" id="taskSubmitIcon" aria-hidden="true" focusable="false"><use href="#i-arrow-right"></use></svg>
+      </button>
     </div>
   </section>
 
@@ -265,9 +329,27 @@
     <div class="sheet-grab" aria-hidden="true"></div>
     <div class="sheet-head">
       <h2 class="sheet-title" id="boardSheetTitle">작업실 상태 보드</h2>
-      <button type="button" class="sheet-close" id="boardClose" aria-label="닫기">×</button>
+      <button type="button" class="sheet-close" id="boardClose" aria-label="닫기">
+        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg>
+      </button>
     </div>
     <div class="sheet-body board-sheet-body" id="boardSheetBody"></div>
+  </section>
+
+  <!-- API 사용량 시트 — 예산 진행바 · 참가자별 토큰·비용 · 회의별 비용 -->
+  <div class="sheet-backdrop" id="usageBackdrop" hidden></div>
+  <section class="sheet usage-sheet" id="usageSheet" role="dialog" aria-modal="true" aria-labelledby="usageSheetTitle" hidden>
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 class="sheet-title" id="usageSheetTitle">이번 달 API 사용량</h2>
+      <button type="button" class="sheet-close" id="usageClose" aria-label="닫기">
+        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg>
+      </button>
+    </div>
+    <div class="usage-chips" id="usageChips" hidden></div>
+    <div class="sheet-body usage-body" id="usageBody">
+      <p class="empty">사용량을 불러오는 중이에요.</p>
+    </div>
   </section>
 
   <!-- 작업 완료 알림 토스트(닫기 가능 · 최대 2개) -->
