@@ -1432,15 +1432,24 @@
   // ------------------------------------------------------- 컴퍼니 메타데이터 (프리셋·비용 등급)
   // 릴레이 `/api/config`의 `company` 추가 필드(없는 구버전 API면 null → 프리셋 숨김·등급 배지 없음).
   var TIER_LABEL = { free: '무료', paid: '유료' };
+  // 업무 담당 전용 AI — 기본 토론 참가자(debate_participants 6명)에는 넣지 않고,
+  // 담당 목록(한 명·이어받기)과 작업실 상태 보드에만 나옵니다.
+  var TASK_ONLY_ACTORS = ['gemini'];
 
-  function companyConfig() {
+  // company 객체 자체(프리셋이 없어도 tiers·participant_tiers만 있으면 사용). 없으면 null.
+  function companyMeta() {
     var config = state.demo ? DEMO_CONFIG : state.config;
     var company = config && config.company;
+    return company && typeof company === 'object' ? company : null;
+  }
+
+  function companyConfig() {
+    var company = companyMeta();
     return company && Array.isArray(company.presets) && company.presets.length ? company : null;
   }
 
   function participantTierEntries() {
-    var company = companyConfig();
+    var company = companyMeta();
     return company && Array.isArray(company.participant_tiers) ? company.participant_tiers : [];
   }
 
@@ -1455,7 +1464,7 @@
   function tierOf(source) {
     var entry = tierEntryOf(source);
     if (entry && (entry.tier === 'free' || entry.tier === 'paid')) return entry.tier;
-    var company = companyConfig();
+    var company = companyMeta();
     var tier = company && company.tiers ? company.tiers[source] : null;
     return tier === 'free' || tier === 'paid' ? tier : '';
   }
@@ -1468,14 +1477,28 @@
     return '<span class="tier-badge is-' + esc(tier) + '">' + esc(label) + '</span>';
   }
 
-  // 담당·단계 칩에 쓸 참가자: 컴퍼니 메타데이터가 있으면 7명(제미나이 포함), 없으면 기존 토론 참가자.
+  // 상태 보드 카드·상세에는 유료(paid) AI에만 작은 '유료' 배지를 붙입니다(무료는 자리만 차지).
+  function paidBadgeHtml(source) {
+    if (tierOf(source) !== 'paid') return '';
+    var entry = tierEntryOf(source);
+    var label = entry && entry.tier_label ? entry.tier_label : TIER_LABEL.paid;
+    return '<span class="tier-badge is-paid">' + esc(label) + '</span>';
+  }
+
+  // 담당·단계 칩에 쓸 참가자: 컴퍼니 메타데이터(participant_tiers·tiers)에서 뽑고 업무 담당 전용(제미나이)을 더합니다.
+  // `/api/config`의 `task_assignees`에 gemini가 없어도 company 쪽 메타데이터만으로 나타납니다.
   // '함께 회의' 모드의 참가자·턴 수는 기존 `taskParticipants()`(debate_participants) 그대로입니다.
   function taskActorKeys() {
-    var entries = participantTierEntries();
-    if (entries.length) {
-      return entries.map(function (entry) { return entry.source; }).filter(Boolean);
+    var keys = [];
+    var push = function (key) { if (key && keys.indexOf(key) === -1) keys.push(key); };
+    participantTierEntries().forEach(function (entry) { push(entry && entry.source); });
+    var company = companyMeta();
+    if (company && company.tiers && typeof company.tiers === 'object') {
+      Object.keys(company.tiers).forEach(push);
     }
-    return taskParticipants();
+    taskParticipants().forEach(push); // 메타데이터에 빠진 토론 참가자도 담당 후보에서 빠지지 않게
+    TASK_ONLY_ACTORS.forEach(push);   // 업무 담당 전용(제미나이)은 맨 뒤에
+    return keys;
   }
 
   function taskParticipants() {
@@ -1973,15 +1996,30 @@
 
   // ------------------------------------------------------------- 작업실 상태 보드 (2단계)
   // 지금 누가 일하고 있고 누가 끝냈는지 한눈에 보이는 작업실 상태 보드입니다.
-  //  - 채팅방 맨 위 유리 카드: 6명 캐릭터 아바타 + 상태 배지(대기 / 작업 중 / 다 했어요! / ⚠️ 오류)
+  //  - 채팅방 맨 위 유리 카드: AI 캐릭터 아바타 + 상태 배지(대기 / 작업 중 / 다 했어요! / ⚠️ 오류)
   //    + 진행 중 업무 한 줄 요약(예: '마케팅 · 이어받기 2/3 · 클로드 작업 중')
-  //  - 캐릭터나 요약을 누르면 보드 시트: 진행 중 업무 · 오류 · 6명 자세히 · 최근 완료 · '이 AI에게 새 업무'
+  //  - 캐릭터나 요약을 누르면 보드 시트: 진행 중 업무 · 오류 · AI 자세히 · 최근 완료 · '이 AI에게 새 업무'
   //  - 데이터: 1단계 API `GET /api/tasks` 그대로(참가자 상태·턴 상태·제목·오류가 이미 다 들어 있음)
   //  - 새로 끝난 턴/업무는 "이름, '…' 끝!" 토스트로 한 번만 알립니다(중복 방지 · 닫기 가능 · 최대 2개).
 
-  var BOARD_KEYS = ['agent-room', 'pickle', 'claude', 'local', 'grok', 'gpt'];
+  // 상태 보드 기본 구성 — 토론 참가자 6명 + 업무 담당 전용 AI(제미나이, 유료).
+  // 제미나이는 토론(debate_participants)에는 들어가지 않고, 업무 담당(single·pipeline)과 이 보드에만 나옵니다.
+  var BOARD_KEYS = ['agent-room', 'pickle', 'claude', 'local', 'grok', 'gpt', 'gemini'];
 
-  // 6명 캐릭터 — 각 AI의 기존 색(연보라·민트·살구·연두·앰버·하늘)과 역할 톤에 맞춘 동그란 마스코트.
+  // 보드에 그릴 AI 목록: 기본 목록 + 컴퍼니 메타데이터(participant_tiers·tiers)에 새로 생긴 담당 AI.
+  function boardKeys() {
+    var keys = BOARD_KEYS.slice();
+    var company = companyMeta();
+    if (!company) return keys;
+    var push = function (key) { if (key && keys.indexOf(key) === -1) keys.push(key); };
+    (Array.isArray(company.participant_tiers) ? company.participant_tiers : []).forEach(function (entry) {
+      push(entry && entry.source);
+    });
+    if (company.tiers && typeof company.tiers === 'object') Object.keys(company.tiers).forEach(push);
+    return keys;
+  }
+
+  // 캐릭터들 — 각 AI의 기존 색(연보라·민트·살구·연두·앰버·하늘·연보라빛 파랑)과 역할 톤에 맞춘 동그란 마스코트.
   // 인라인 SVG라 파일이 늘지 않고(서비스워커 캐시 목록 그대로) 오프라인에서도 그대로 보입니다.
   var AVATAR_SVG = {
     'agent-room':
@@ -2129,7 +2167,7 @@
     return boardTaskTag(task, turn) + (who ? ' · ' + who + ' 작업 중' : '');
   }
 
-  // /api/tasks 목록 → 6명 캐릭터 상태 + 진행 중/오류/최근 완료 + 요약 줄
+  // /api/tasks 목록 → AI 캐릭터 상태 + 진행 중/오류/최근 완료 + 요약 줄
   function boardDerive(tasks) {
     var now = Date.now();
     var list = (tasks || []).filter(Boolean).slice().sort(function (a, b) {
@@ -2144,7 +2182,7 @@
     });
 
     var chars = {};
-    BOARD_KEYS.forEach(function (key) {
+    boardKeys().forEach(function (key) {
       chars[key] = { key: key, state: 'idle', task: null, turn: null, waiting: false, partial: false, error: '' };
     });
 
@@ -2317,9 +2355,9 @@
     });
   }
 
-  // ---- 인라인 보드 요약 바 — 6명 상태 점(24px) + 상태 한 줄 ----
+  // ---- 인라인 보드 요약 바 — AI 상태 점(24px) + 상태 한 줄 ----
   function boardStripHtml(derived) {
-    return BOARD_KEYS.map(function (key) {
+    return boardKeys().map(function (key) {
       var st = boardCharStatus(key, derived);
       var stateKo = st.cls === 'is-working' ? '작업 중' : (st.cls === 'is-done' ? '다 했어요' : (st.cls === 'is-error' ? '오류' : '대기'));
       return '<span class="board-dot ' + st.cls + '" title="' + esc(shortSpeakerOf(key) + ' · ' + stateKo) + '">' +
@@ -2334,7 +2372,7 @@
   function boardFabHtml(derived) {
     var box = $('boardFabAvatars');
     if (box) {
-      box.innerHTML = BOARD_KEYS.map(function (key) {
+      box.innerHTML = boardKeys().map(function (key) {
         var c = derived.chars[key] || {};
         var cls = c.state && c.state !== 'idle' ? ' is-' + c.state : '';
         return '<span class="board-fab-avatar' + cls + '">' + (AVATAR_SVG[key] || AVATAR_SVG.gpt) + '</span>';
@@ -2382,7 +2420,10 @@
       }
     }
     var strip = $('boardStrip');
-    if (strip) strip.innerHTML = boardStripHtml(derived);
+    if (strip) {
+      strip.innerHTML = boardStripHtml(derived);
+      strip.setAttribute('aria-label', 'AI ' + boardKeys().length + '명 상태');
+    }
     boardFabHtml(derived);
     if (state.boardSheetOpen) renderBoardSheet();
   }
@@ -2390,14 +2431,15 @@
   // ---- 상태 보드 시트 ----
   function autoBoardSelection(derived) {
     // 일하는 사람 → 오류 난 사람 → 방금 끝낸 사람 순으로 먼저 보여 줍니다.
+    var keys = boardKeys();
     var order = ['working', 'error', 'done', 'idle'];
     for (var i = 0; i < order.length; i += 1) {
-      for (var j = 0; j < BOARD_KEYS.length; j += 1) {
-        var c = derived && derived.chars ? derived.chars[BOARD_KEYS[j]] : null;
-        if (c && c.state === order[i]) return BOARD_KEYS[j];
+      for (var j = 0; j < keys.length; j += 1) {
+        var c = derived && derived.chars ? derived.chars[keys[j]] : null;
+        if (c && c.state === order[i]) return keys[j];
       }
     }
-    return BOARD_KEYS[0];
+    return keys[0];
   }
 
   function boardStepsHtml(task) {
@@ -2452,7 +2494,8 @@
     return '<div class="board-detail">' +
       '<div class="board-detail-head">' +
         avatarHtml(key, st.cls) +
-        '<span class="board-detail-who"><span class="board-detail-name">' + esc(full) + '</span>' +
+        '<span class="board-detail-who"><span class="board-detail-name-row"><span class="board-detail-name">' + esc(full) + '</span>' +
+          paidBadgeHtml(key) + '</span>' +
         '<span class="board-detail-role">' + esc(role || '참가자') + '</span></span>' +
         '<span class="char-badge ' + st.cls + '">' + esc(badge) + '</span>' +
       '</div>' +
@@ -2497,10 +2540,11 @@
         }).join('') + '</div>';
     }
 
-    // 6명 캐릭터 그리드(모바일 3×2 · 560px+ 6열)
-    html += '<div class="board-sec"><h3 class="board-sec-title">AI 6명</h3>' +
-      '<div class="board-grid" id="boardGrid" role="group" aria-label="AI 6명 상태">' +
-      BOARD_KEYS.map(function (key) {
+    // 업무 담당 AI 캐릭터 그리드(모바일 3명씩 · 560px+ 4명씩, 마지막 줄은 가운데 정렬)
+    var keys = boardKeys();
+    html += '<div class="board-sec"><h3 class="board-sec-title">AI ' + keys.length + '명</h3>' +
+      '<div class="board-grid" id="boardGrid" role="group" aria-label="AI ' + keys.length + '명 상태">' +
+      keys.map(function (key) {
         var st = boardCharStatus(key, derived);
         var selected = state.board.selected === key;
         var role = ROLE_TEXT[key] ? ROLE_TEXT[key].full : '';
@@ -2508,7 +2552,7 @@
         return '<button type="button" class="board-card ' + st.cls + (selected ? ' is-selected' : '') + '" data-pick="' + esc(key) + '"' +
           ' aria-pressed="' + (selected ? 'true' : 'false') + '" aria-label="' + esc(label) + '">' +
           avatarHtml(key, st.cls) +
-          '<span class="char-name">' + esc(shortSpeakerOf(key)) + '</span>' +
+          '<span class="char-title"><span class="char-name">' + esc(shortSpeakerOf(key)) + '</span>' + paidBadgeHtml(key) + '</span>' +
           '<span class="char-role">' + esc(role) + '</span>' +
           '<span class="char-badge ' + st.cls + '">' + esc(st.badge) + '</span>' +
         '</button>';
@@ -2731,7 +2775,17 @@
       turn_states: [demoBoardTurn(1, 'pickle', 'done', 'done', { item_id: 'demo-board-old-1' })],
     });
 
-    state.board.tasks = [museDone, pipeline, grokDone, localError, pickleOld];
+    // 6) 제미나이 — 한 명에게(리서치) 완료 8분 전 → '다 했어요!' (업무 담당 전용 · 유료)
+    var geminiDone = demoBoardTask({
+      task_id: 'demo-board-gemini', mode: 'single', category: '리서치', assignee: 'gemini',
+      title: '보험 약관 PDF 3건 심층 판독', prompt: '보험 약관 PDF 3건 심층 판독', status: 'done',
+      created_at: at(15), updated_at: at(8),
+      schedule: ['gemini'],
+      participants: [demoBoardParticipant('gemini', 'done', { item_id: 'demo-board-gemini-1' })],
+      turn_states: [demoBoardTurn(1, 'gemini', 'done', 'done', { item_id: 'demo-board-gemini-1' })],
+    });
+
+    state.board.tasks = [museDone, pipeline, geminiDone, grokDone, localError, pickleOld];
     state.board.available = true;
     state.board.seen = {};
     // 데모에서는 이미 끝난 완료를 본 것으로 치고, 첫 로드 때 완료 알림을 한 번 띄워 보여 줍니다.

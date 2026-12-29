@@ -1030,6 +1030,11 @@ body::before {
   max-width: 100%; font-size: var(--fs-sm); font-weight: 700; line-height: 1.2; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* 이름 + 유료 배지 한 줄 (보드 카드) */
+.char-title { display: inline-flex; align-items: center; justify-content: center; gap: 3px; max-width: 100%; min-width: 0; }
+.char-title .char-name { min-width: 0; }
+.char-title .tier-badge, .board-detail-name-row .tier-badge { margin-left: 0; flex: none; }
+.board-detail-name-row { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .char-badge {
   display: inline-block; max-width: 100%;
   font-size: var(--fs-caption); font-weight: 800; line-height: 1.6; padding: 0 6px; border-radius: 999px;
@@ -1040,8 +1045,10 @@ body::before {
 .char-badge.is-done { background: var(--ok-bg); color: var(--ok-ink); }
 .char-badge.is-error { background: var(--warn-bg); color: var(--warn-ink); }
 
-.board-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+/* 모바일 3명씩 · 560px+ 4명씩 — 인원이 3의 배수가 아니어도 마지막 줄이 가운데로 모입니다 */
+.board-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .board-card {
+  flex: 0 1 calc((100% - 12px) / 3);
   min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
   min-height: 84px;
   padding: 9px 4px 8px; border-radius: 14px; border: 1px solid rgba(20, 26, 46, 0.08);
@@ -1051,7 +1058,11 @@ body::before {
 }
 .board-card .char-avatar { width: 42px; height: 42px; margin-bottom: 2px; }
 .board-card .char-name { font-size: var(--fs-sm); }
-.board-card .char-role { max-width: 100%; font-size: var(--fs-caption); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-card .char-role {
+  max-width: 100%; font-size: var(--fs-caption); color: var(--ink-faint); line-height: 1.3;
+  /* "긴 자료·이미지 심층 판독"처럼 긴 역할은 두 줄까지 보여 주고 넘치면 말줄임 */
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+}
 .board-card .char-badge { font-size: var(--fs-caption); padding: 1px 6px; margin-top: 2px; }
 .board-card.is-selected {
   border-color: #141A2E; background: #fff;
@@ -1210,7 +1221,7 @@ body::before {
     to { opacity: 1; transform: translateY(-50%) scale(1); }
   }
   .sheet-grab { display: none; }
-  .board-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .board-card { flex-basis: calc((100% - 18px) / 4); }
   .board-card .char-role { display: none; }
   .board-card .char-avatar { width: 40px; height: 40px; }
   .shell {
@@ -1257,7 +1268,7 @@ body::before {
   .room-scroll { grid-area: feed; padding: 4px 6px 10px; }
   .composer { grid-area: composer; }
 
-  /* 레일에서는 보드 요약을 2줄 카드로: 점 6명 + 상태 줄 */
+  /* 레일에서는 보드 요약을 2줄 카드로: 점 7명 + 상태 줄 */
   .room-rail .board-summary { flex-wrap: wrap; row-gap: 4px; padding: 10px 12px; }
   .room-rail .board-strip { order: 1; flex: 1 1 auto; }
   .room-rail .board-dot { width: 28px; height: 28px; }
