@@ -1103,33 +1103,50 @@
     return (m < 10 ? String(Math.round(m * 10) / 10) : String(Math.round(m))) + 'M';
   }
 
-  // 칩 줄 참가자 순서와 짧은 이름(메타 뮤즈 → 피클 → 클로드 → 로컬 → 그록 → GPT)
-  var CHIP_ORDER = [
-    { key: 'agent-room', name: '뮤즈' },
-    { key: 'pickle', name: '피클' },
-    { key: 'claude', name: '클로드' },
-    { key: 'local', name: '로컬' },
-    { key: 'grok', name: '그록' },
-    { key: 'gpt', name: 'GPT' },
+  // 사용량 칩과 사용량 표의 참가자 순서·이름
+  // (메타 뮤즈 → 피클 → 클로드 → 로컬 → 그록 → GPT → 제미나이)
+  // name은 칩의 짧은 이름, label은 표의 이름(서버가 보낸 label이 있으면 그것을 씁니다).
+  var USAGE_PARTICIPANTS = [
+    { key: 'agent-room', name: '뮤즈', label: '메타 뮤즈' },
+    { key: 'pickle', name: '피클', label: '피클AI' },
+    { key: 'claude', name: '클로드', label: '클로드' },
+    { key: 'local', name: '로컬', label: '로컬' },
+    { key: 'grok', name: '그록', label: '그록' },
+    { key: 'gpt', name: 'GPT', label: 'GPT' },
+    { key: 'gemini', name: '제미나이', label: '제미나이' },
   ];
 
-  // 접힌 위젯에서도 보이는 참가자별 토큰 칩(이번 달). 값이 없으면 '미집계'.
-  function chipsHtml(period) {
+  // 서버 `/api/usage`의 participants에는 보고가 있는 참가자와 일부 고정 참가자만 들어옵니다
+  // (제미나이·로컬·그록·GPT는 아직 토큰 보고가 없으면 응답에서 빠집니다).
+  // 그래서 칩과 표 모두 이 목록을 기준으로, 응답에 없는 참가자를 calls 0('미집계') 자리로 채워
+  // 7명이 항상 같은 순서로 보이게 합니다. 서버가 보낸 다른 참가자는 뒤에 붙여 숨기지 않습니다.
+  function usageParticipants(period) {
     var list = (period && period.participants) || [];
     var seen = {};
-    var chips = CHIP_ORDER.map(function (slot) {
+    var out = USAGE_PARTICIPANTS.map(function (slot) {
       var entry = null;
       list.forEach(function (p) { if (p && p.participant === slot.key && !seen[p.participant]) { entry = p; seen[p.participant] = true; } });
-      return { name: slot.name, entry: entry };
+      return {
+        name: slot.name,
+        label: (entry && entry.label) || slot.label,
+        entry: entry || {
+          participant: slot.key, label: slot.label, input_tokens: 0, output_tokens: 0, total_tokens: 0,
+          calls: 0, unpriced_calls: 0, reported: false, cost_usd: 0, cost_krw: 0,
+        },
+      };
     });
-    // 서버가 보낸 다른 참가자도 뒤에 붙여 정보를 숨기지 않습니다.
     list.forEach(function (p) {
       if (p && p.participant && !seen[p.participant]) {
         seen[p.participant] = true;
-        chips.push({ name: p.label || p.participant, entry: p });
+        out.push({ name: p.label || p.participant, label: p.label || p.participant, entry: p });
       }
     });
+    return out;
+  }
 
+  // 접힌 위젯에서도 보이는 참가자별 토큰 칩(이번 달). 값이 없으면 '미집계'.
+  function chipsHtml(period) {
+    var chips = usageParticipants(period);
     var reported = 0;
     var html = chips.map(function (chip) {
       var entry = chip.entry;
@@ -1189,15 +1206,17 @@
     var tokens = entry && entry.calls
       ? '입력 ' + fmtNum(entry.input_tokens) + ' · 출력 ' + fmtNum(entry.output_tokens)
       : '';
-    return '<div class="usage-row' + (isTotal ? ' is-total' : '') + '">' +
+    var who = isTotal ? 'total' : ((entry && entry.participant) || '');
+    return '<div class="usage-row' + (isTotal ? ' is-total' : '') + '" data-participant="' + esc(who) + '">' +
       '<span class="usage-name">' + esc(label) + '</span>' +
       '<span class="usage-tokens">' + esc(tokens || '토큰 보고 없음') + '</span>' +
       '<span class="usage-cost">' + costText(entry) + '</span>' +
     '</div>';
   }
 
+  // 이번 달·오늘 표 모두 7명을 빠짐없이 같은 순서로 보여 줍니다(보고가 없으면 '미집계').
   function periodHtml(title, period) {
-    var rows = (period.participants || []).map(function (p) { return usageRow(p, p.label, false); });
+    var rows = usageParticipants(period).map(function (p) { return usageRow(p.entry, p.label, false); });
     rows.push(usageRow(period.total, '합계', true));
     return '<section class="usage-sec"><h4>' + esc(title) + '</h4>' + rows.join('') + '</section>';
   }
